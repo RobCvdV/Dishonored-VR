@@ -21,6 +21,7 @@ namespace dvr::vr {
 namespace {
 
 XrActionSet g_actionSet = XR_NULL_HANDLE;
+XrInstance g_diagInstance = XR_NULL_HANDLE;   // for the per-hand diagnostic
 
 XrAction g_move = XR_NULL_HANDLE;      // VECTOR2F left thumbstick
 XrAction g_look = XR_NULL_HANDLE;      // VECTOR2F right thumbstick
@@ -445,6 +446,7 @@ void input_create(XrInstance instance) {
                 static_cast<int>(r));
 
     g_created = true;
+    g_diagInstance = instance;
     XRLOG("xr-input: action set ready (%d actions; touch + simple + index + "
             "vive + wmr bindings suggested)", made);
 }
@@ -498,6 +500,74 @@ void input_on_session_teardown() {
     publish_inactive();
 }
 
+// Local diagnostic, not for upstream as it stands: it calls
+// xrGetCurrentInteractionProfile, which the SteamVR shim does not mirror. Logs
+// what the runtime says about each hand whenever that changes, which separates
+// "the runtime has no controller there" from "the mod dropped it".
+void log_hand_diagnostic(XrSession session, XrTime when) {
+    static ULONGLONG s_next = 0;
+    static char s_last[2][256] = {};
+    const ULONGLONG now = GetTickCount64();
+    if (now < s_next || g_diagInstance == XR_NULL_HANDLE) return;
+    s_next = now + 1000;
+
+    const char* const paths[2] = {"/user/hand/left", "/user/hand/right"};
+    const XrAction grip[2] = {g_poseL, g_poseR};
+    const XrAction trigger[2] = {g_plasmid, g_fire};
+    const XrAction squeeze[2] = {g_gripL, g_gripR};
+    const XrAction stick[2] = {g_move, g_look};
+    const XrAction button[2] = {g_btnX, g_btnA};
+    const XrSpace space[2] = {g_gripSpaceL, g_gripSpaceR};
+
+    for (int hand = 0; hand < 2; ++hand) {
+        XrPath user = XR_NULL_PATH;
+        xrStringToPath(g_diagInstance, paths[hand], &user);
+
+        XrInteractionProfileState profile{XR_TYPE_INTERACTION_PROFILE_STATE};
+        const XrResult pr = xrGetCurrentInteractionProfile(session, user, &profile);
+        char name[XR_MAX_PATH_LENGTH] = "(none)";
+        uint32_t length = 0;
+        if (XR_SUCCEEDED(pr) && profile.interactionProfile != XR_NULL_PATH) {
+            xrPathToString(g_diagInstance, profile.interactionProfile, sizeof(name), &length, name);
+        }
+
+        XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO};
+        XrActionStatePose pose{XR_TYPE_ACTION_STATE_POSE};
+        gi.action = grip[hand];
+        xrGetActionStatePose(session, &gi, &pose);
+        XrActionStateFloat trig{XR_TYPE_ACTION_STATE_FLOAT};
+        gi.action = trigger[hand];
+        xrGetActionStateFloat(session, &gi, &trig);
+        XrActionStateFloat grab{XR_TYPE_ACTION_STATE_FLOAT};
+        gi.action = squeeze[hand];
+        xrGetActionStateFloat(session, &gi, &grab);
+        XrActionStateVector2f axes{XR_TYPE_ACTION_STATE_VECTOR2F};
+        gi.action = stick[hand];
+        xrGetActionStateVector2f(session, &gi, &axes);
+        XrActionStateBoolean face{XR_TYPE_ACTION_STATE_BOOLEAN};
+        gi.action = button[hand];
+        xrGetActionStateBoolean(session, &gi, &face);
+
+        XrSpaceLocation sl{XR_TYPE_SPACE_LOCATION};
+        XrResult lr = XR_ERROR_HANDLE_INVALID;
+        if (space[hand] != XR_NULL_HANDLE && g_baseSpace != XR_NULL_HANDLE) {
+            lr = xrLocateSpace(space[hand], g_baseSpace, when, &sl);
+        }
+
+        char line[256];
+        snprintf(line, sizeof(line),
+                 "%s profile=%s (r=%d) active: pose=%d trigger=%d squeeze=%d stick=%d button=%d "
+                 "| locate r=%d flags=0x%llx",
+                 hand ? "right" : "left", name, static_cast<int>(pr), pose.isActive, trig.isActive,
+                 grab.isActive, axes.isActive, face.isActive, static_cast<int>(lr),
+                 static_cast<unsigned long long>(sl.locationFlags));
+        if (strcmp(line, s_last[hand]) != 0) {
+            strcpy_s(s_last[hand], line);
+            XRLOG("xr-input/diag: %s", line);
+        }
+    }
+}
+
 void input_sync(XrSession session, XrTime predictedDisplayTime) {
     if (!g_attached) return;
 
@@ -522,6 +592,7 @@ void input_sync(XrSession session, XrTime predictedDisplayTime) {
         return;
     }
     g_syncOk.fetch_add(1, std::memory_order_relaxed);
+    log_hand_diagnostic(session, predictedDisplayTime);
 
     // M6: hand grip poses for the aim ray (never fatal - a hand that fails to
     // locate just leaves its slot invalid and the aim falls back to the view).
