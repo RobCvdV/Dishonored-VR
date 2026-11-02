@@ -687,6 +687,7 @@ static void SwingTraceConfigure(const char* ini);
 static bool SwingTraceCommand(const char* args);
 // VR-165: which camera modifier is still swinging (cam_modifiers.cpp). Read-only.
 static void CamModTick();
+static void LeanPhysicalTick();
 static void CamModConfigure(const char* ini);
 static bool CamModCommand(const char* args);
 static bool CamSpringCommand(const char* args);   // VR-165: kick|nudge|rest one camera spring

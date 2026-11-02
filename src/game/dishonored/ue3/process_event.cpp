@@ -238,6 +238,7 @@ extern "C" void __cdecl PeHandler(void* obj, void* a1, void* a2, void* a3)
     CineTraceTick(); // VR-70: read-only camera trace layout
     PeSub(22);
     CamModTick();    // VR-165: read-only; needs the trace's resolved camera cache
+    LeanPhysicalTick();
     PeSub(23);
     CamShakeTick();  // VR-172: holds the game's shake handles; before apply_offsets, so the capture reads the game's own position
     PeSub(24);

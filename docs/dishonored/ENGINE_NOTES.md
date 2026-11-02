@@ -10658,3 +10658,22 @@ was the zoom's. `target()` then scaled every zoom against 32 (30 x 103/32 = 96).
 first capture under 50 deg (`kNaturalFloorDeg`): the game's base is 75 and nothing at rest reads under 50;
 with a kept base a narrow reading stays KeptNarrower. The lever logs the refusal once and writes nothing
 until a plausible reading arrives (the zoom's end). Host test: a 32.12 first capture refuses, 50 is taken.
+
+## Lean with the angle limit held at 0 (experimental, local)
+
+`[Cine] PhysicalLean` (default 0, live `leanphys on|off`) finds the live `DishonoredCamera_Lean`
+influence through `DishonoredPlayerCamera.m_InfluenceGroups` by reflection and writes 0 to
+`m_fMaxLeanAngle` and `m_fMaxLeanAngle_Crouched`, restoring the saved values when switched off. No
+engine address is involved. Every lean logs `lean/measure`: held time, peak `m_fCurLeanAngle`, peak
+`m_fCurLeanHeight`, and how far the game's eye moved relative to the pawn.
+
+Simulator, 2026-11-01, measuring build before the per-axis split: with the limit at 15 the eye moved
+106 to 114 cm over one lean (the "about a metre" a tester reported); with the limit at 0 the game still
+enters `StatePlayerMasterLeaning`, the angle stays 0.00, and the eye still moved 28 to 32 cm, growing
+with how long the lean was held. Not yet known: which axis that remainder is on, whether the release
+roll is gone, and whether guards still treat the player as leaning. The per-axis build is compiled but
+has not completed a run.
+
+Separate finding from headset logs: holding Y with the stick centred does not hold the lean state; it
+drops to Walk after about 0.7 to 1.1 s and re-enters, so a head-driven lean needs the mod to keep the
+lean axis fed while Y is held. In the simulator the state instead stayed until the next Y press.

@@ -840,8 +840,144 @@ static void CamModTick()
         "Every alpha reading 'unresolved' means read the resolver line above, not this table. ----");
 }
 
+// [Cine] PhysicalLean: the head does the peeking. The game's lean state is left
+// alone, but the lean camera's angle limit is held at 0 on the live object, which
+// is meant to remove both its sideways move and its roll, and the player's own
+// head moves the view. Default off, `leanphys on|off` switches it live, and the
+// original limits go back when it is switched off.
+// Measured either way: every lean logs its peak angle, how far the game's eye
+// moved and how long it took to come back. Assumes the player stands still.
+std::atomic<bool> g_leanPhysical{false};
+struct LeanLever {
+    uint8_t* inf = nullptr;
+    float saved[2] = {NAN, NAN};
+    uint32_t off[2] = {0, 0};
+    bool applied = false, leaning = false, returning = false;
+    double nextFind = 0, returnStart = 0;
+    float start[3] = {}, peakAt[3] = {}, peakAngle = 0, peakDist = 0, peakHeight = 0, leanMs = 0;
+    double leanStart = 0;
+    unsigned leans = 0;
+} g_lean;
+
+static void LeanRestoreLimits()
+{
+    if (!g_lean.applied) return;
+    if (g_lean.inf && IsLiveObject(g_lean.inf)) {
+        for (int i = 0; i < 2; ++i) {
+            if (g_lean.off[i] && std::isfinite(g_lean.saved[i])) *(float*)(g_lean.inf + g_lean.off[i]) = g_lean.saved[i];
+        }
+        Log("lean: PhysicalLean off - angle limits restored to %.1f / %.1f on %p", g_lean.saved[0], g_lean.saved[1], g_lean.inf);
+    }
+    g_lean.applied = false;
+}
+
+static void LeanFindInfluence(uint8_t* cam)
+{
+    uint8_t* inf = nullptr; uint8_t* groups = nullptr; int32_t ng = 0;
+    const uint32_t go = RflOffsetOf("DishonoredPlayerCamera", "m_InfluenceGroups");
+    const uint32_t io = RflOffsetOf("DishonoredCameraInfluenceGroup", "m_Influences");
+    if (go && io && RflArrayAt(cam, go, &groups, &ng) && ng > 0 && ng <= 16 && RangeReadable(groups, ng * sizeof(void*))) {
+        for (int g = 0; g < ng && !inf; ++g) {
+            uint8_t* grp = ((uint8_t**)groups)[g]; uint8_t* arr = nullptr; int32_t ni = 0;
+            if (!grp || !IsLiveObject(grp) || !RflArrayAt(grp, io, &arr, &ni) || ni <= 0 || ni > 64 ||
+                !RangeReadable(arr, ni * sizeof(void*))) continue;
+            for (int i = 0; i < ni && !inf; ++i) {
+                uint8_t* o = ((uint8_t**)arr)[i];
+                const char* cn = o && IsLiveObject(o) ? ObjClassName(o) : nullptr;
+                if (cn && !strcmp(cn, "DishonoredCamera_Lean")) inf = o;
+            }
+        }
+    }
+    if (inf != g_lean.inf) { g_lean.inf = inf; g_lean.applied = false; }
+}
+
+static void LeanMeasureLog(double now)
+{
+    g_lean.returning = false; ++g_lean.leans;
+    const float cm = 100.0f / g_posScaleUU;
+    Log("lean/measure: #%u PhysicalLean=%d held %.0f ms, peak angle %.2f deg, height %.1f uu, game eye moved %.1f uu = %.1f cm (x %.1f y %.1f z %.1f cm), back %.0f ms after the state ended",
+        g_lean.leans, int(g_lean.applied), g_lean.leanMs, g_lean.peakAngle, g_lean.peakHeight, g_lean.peakDist, g_lean.peakDist * cm,
+        g_lean.peakAt[0] * cm, g_lean.peakAt[1] * cm, g_lean.peakAt[2] * cm, now - g_lean.returnStart);
+}
+
+static void LeanPhysicalTick()
+{
+    uint8_t* cam = g_camObj; uint8_t* pawn = g_pePawn;
+    if (!cam || !pawn || !RflNamesReady()) return;
+    const double now = MaimNowMs();
+    CsnResolve();
+    if (now >= g_lean.nextFind) {
+        g_lean.nextFind = now + 500.0;
+        RefreshLiveSet(2000);
+        if (!IsLiveObject(cam)) return;
+        LeanFindInfluence(cam);
+        g_lean.off[0] = RflOffsetOf("DishonoredCamera_Lean", "m_fMaxLeanAngle");
+        g_lean.off[1] = RflOffsetOf("DishonoredCamera_Lean", "m_fMaxLeanAngle_Crouched");
+    }
+    uint8_t* inf = g_lean.inf;
+    if (!inf || !IsLiveObject(inf)) return;
+
+    const bool want = g_leanPhysical.load();
+    if (want && !g_lean.applied && g_lean.off[0] && g_lean.off[1] && RangeReadable(inf + g_lean.off[0], 4) &&
+        RangeReadable(inf + g_lean.off[1], 4)) {
+        for (int i = 0; i < 2; ++i) {
+            g_lean.saved[i] = *(float*)(inf + g_lean.off[i]);
+            *(float*)(inf + g_lean.off[i]) = 0.0f;
+        }
+        g_lean.applied = true;
+        Log("lean: PhysicalLean on - angle limits %.1f / %.1f -> 0 on %p", g_lean.saved[0], g_lean.saved[1], inf);
+    } else if (!want) {
+        LeanRestoreLimits();
+    }
+
+    const auto state = dvr::anim::snapshot();
+    const bool leaning = state.valid && !strcmp(state.state[0], "StatePlayerMasterLeaning");
+    float eye[3] = {};
+    const bool eyeOk = CsnGameEye(cam, pawn, eye);
+    const float angle = csn.leanAng ? fabsf(CsnF(inf, csn.leanAng)) : 0.0f;
+    const float height = csn.leanH ? fabsf(CsnF(inf, csn.leanH)) : 0.0f;
+    if (leaning && !g_lean.leaning) {
+        if (g_lean.returning) LeanMeasureLog(now);
+        g_lean.leaning = true; g_lean.leanStart = now;
+        g_lean.peakAngle = 0; g_lean.peakDist = 0; g_lean.peakHeight = 0;
+        if (eyeOk) memcpy(g_lean.start, eye, sizeof(eye));
+    }
+    if (g_lean.leaning || g_lean.returning) {
+        if (angle > g_lean.peakAngle) g_lean.peakAngle = angle;
+        if (height > g_lean.peakHeight) g_lean.peakHeight = height;
+        if (eyeOk) {
+            const float dx = eye[0] - g_lean.start[0], dy = eye[1] - g_lean.start[1], dz = eye[2] - g_lean.start[2];
+            const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+            if (dist > g_lean.peakDist) {
+                g_lean.peakDist = dist;
+                g_lean.peakAt[0] = dx; g_lean.peakAt[1] = dy; g_lean.peakAt[2] = dz;
+            }
+        }
+    }
+    if (!leaning && g_lean.leaning) {
+        g_lean.leaning = false; g_lean.returning = true; g_lean.returnStart = now;
+        g_lean.leanMs = (float)(now - g_lean.leanStart);
+    }
+    if (g_lean.returning && (angle < 0.2f || now - g_lean.returnStart > 1500.0)) LeanMeasureLog(now);
+}
+
+static bool LeanPhysicalCommand(const char* args)
+{
+    bool b = false;
+    if (DvrOnOff(args, &b)) {
+        g_leanPhysical.store(b);
+        ConfigWriteKey("Cine", "PhysicalLean", b ? "1" : "0", "the seam");
+        Log("lean: PhysicalLean %s (live)", b ? "ON" : "off");
+        return true;
+    }
+    Log("lean: leanphys on|off (now %s, limits %s)", g_leanPhysical.load() ? "ON" : "off", g_lean.applied ? "held at 0" : "the game's own");
+    return true;
+}
+
 static void CamModConfigure(const char* ini)
 {
+    g_leanPhysical.store(GetPrivateProfileIntA("Cine", "PhysicalLean", 0, ini) != 0);
+    Log("lean: PhysicalLean=%d ([Cine] PhysicalLean, `leanphys on|off`)", int(g_leanPhysical.load()));
     g_cmOn = IniFloat(ini, "Diagnostics", "CamModProbe", 0) != 0.0f;
     Log("cammod: camera-modifier probe %s ([Diagnostics] CamModProbe) - read-only, prints only "
         "while the camera is actually swinging", g_cmOn ? "ON" : "off");
