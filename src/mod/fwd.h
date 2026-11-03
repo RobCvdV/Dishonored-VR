@@ -726,6 +726,10 @@ static void GrabReadySet(bool open, bool hide, const char* who);
 static void GrabAnimSetTimes(const float* t5);
 static void PickupSet(bool on, const char* who);
 static void PickupSetReachCm(float cm);
+static void PickupSetYield(bool on, const char* who);   // physical_pickup.cpp: [Aim] PhysicalPickupYield
+static bool PickupYieldEnabled();
+static void PickupSetYieldCm(float cm);
+static float PickupYieldCm();
 static float PickupReachCm();
 static void PickupSetBookReachCm(float cm);
 static float PickupBookReachCm();
