@@ -747,6 +747,11 @@ static void OvlTabControls()
         changed |= dvr::ovl::checkbox("X + Y pause chord", &c.pauseChord);
         OvlTip("Pressing X and Y together acts as the menu button, for runtimes that reserve it. "
                "Modifier + X + Y opens the journal.");
+        const char* partners[] = { "Off", "A", "B", "X", "Y" };
+        changed |= ImGui::Combo("Quick save: menu +", &c.quickSave, partners, 5);
+        OvlTip("Hold the menu button and press this in gameplay: the game's quick save (F5). It does not pause.");
+        changed |= ImGui::Combo("Quick load: menu +", &c.quickLoad, partners, 5);
+        OvlTip("Hold the menu button and press this in gameplay: the game's quick load (F9).");
         if (changed) {
             c = dvr::controller::normalize(c);
             dvr::controller::configure(c);
@@ -754,6 +759,8 @@ static void OvlTabControls()
             ConfigWriteKey("Controllers", "DpadModifier", value, "F10 Controls");
             ConfigWriteKey("Controllers", "DpadFlip", c.flip ? "1" : "0", "F10 Controls");
             ConfigWriteKey("Controllers", "PauseChord", c.pauseChord ? "1" : "0", "F10 Controls");
+            ConfigWriteKey("Controllers", "QuickSave", dvr::controller::partner_key(c.quickSave), "F10 Controls");
+            ConfigWriteKey("Controllers", "QuickLoad", dvr::controller::partner_key(c.quickLoad), "F10 Controls");
         }
         bool zoomTap = ZoomTapGet();
         if (dvr::ovl::checkbox("Tap R3 to zoom (the mask lens)", &zoomTap)) {

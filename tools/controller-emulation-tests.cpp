@@ -42,6 +42,20 @@ int main(){
      s=sample();s.restR=true;s.mv[0]=.75f;s.mv[1]=.9f;o=p.step(s,{},1);check(o.buttons==Up,"diagonal chooses dominant Y");
      s=sample();s.restR=true;s.mv[0]=-.9f;s.mv[1]=.75f;o=p.step(s,{},2);check(o.buttons==Left,"diagonal chooses dominant X");
      s=sample();s.restR=true;s.mv[0]=std::numeric_limits<float>::quiet_NaN();s.mv[1]=1;o=p.step(s,{},3);check(!o.buttons,"invalid axes never fabricate direction");}
+    {Composer p;auto s=sample();s.menu=true;auto o=p.step(s,{},100,true);check(!o.buttons && !o.quick,"menu down alone waits");
+     s=sample();s.menu=true;s.a=true;o=p.step(s,{},150,true);check(o.quick==QuickSave && !s.a && !o.buttons,"menu + A quick saves and eats the jump");
+     s=sample();s.menu=true;s.a=true;o=p.step(s,{},200,true);check(!o.quick && !s.a,"a held chord fires once");
+     s=sample();s.a=true;o=p.step(s,{},250,true);check(!o.buttons && !s.a,"menu released first: no pause, A still eaten");
+     s=sample();o=p.step(s,{},300,true);check(!o.buttons && !o.quick,"chord release never pauses");
+     s=sample();s.a=true;p.step(s,{},310,true);check(s.a,"fresh A after the chord is a jump");}
+    {Composer p;auto s=sample();s.menu=true;s.b=true;auto o=p.step(s,{},100,true);check(o.quick==QuickLoad && !s.b,"menu + B quick loads");
+     s=sample();s.menu=true;o=p.step(s,{},900,true);check(!o.buttons,"a long hold after the chord is not the journal");
+     s=sample();o=p.step(s,{},950,true);check(!o.buttons,"and its release is not a pause");}
+    {Composer p;auto s=sample();s.menu=true;s.a=true;auto o=p.step(s,{},100,false);check(!o.quick && s.a,"outside gameplay the chord is off");}
+    {Composer p;auto s=sample();s.menu=true;p.step(s,{},100,true);s=sample();s.menu=true;check(p.step(s,{},600,true).buttons==Back,"journal first");
+     s=sample();s.menu=true;s.a=true;auto o=p.step(s,{},650,true);check(!o.quick && o.buttons==Back,"no quick save once the journal owns the hold");}
+    {Composer p;Config c;c.quickSave=NoPartner;auto s=sample();s.menu=true;s.a=true;check(!p.step(s,c,100,true).quick,"unbound quick save never fires");}
+    {Config c;c.quickSave=PartnerX;c.quickLoad=PartnerX;check(unpack(pack(c)).quickSave==PartnerX && unpack(pack(c)).quickLoad==NoPartner,"one partner cannot do both");}
     {Composer p;auto s=sample();s.menu=true;check(!p.step(s,{},100).buttons,"tap waits for release");
      s=sample();check(p.step(s,{},150).buttons==Start,"menu tap pulses start");
      s=sample();check(p.step(s,{},299).buttons==Start,"start survives engine poll interval");

@@ -442,6 +442,10 @@ static bool WriteDefaultIni(const char* ini)
         "DpadModifier=1\n"
         "DpadFlip=0\n"
         "PauseChord=1\n"
+        "; QuickSave=A|B|X|Y|None, QuickLoad=...: hold the menu button and press this button in\n"
+        "; gameplay for the game's quick save (F5) or quick load (F9). The chord does not pause.\n"
+        "QuickSave=A\n"
+        "QuickLoad=B\n"
         "; ZoomTap=1: a tap of the right stick click (released before the health elixir's hold, no\n"
         "; D-pad pick) is the game's own zoom, the mask lens. 0 = a tap does nothing. Live: zoomtap\n"
         "; on|off, F10 Controls.\n"
@@ -2321,16 +2325,23 @@ static void LoadConfig()
             "tracked head displacement, so modelling it here counted it twice.",
             (int)g_neckRollArc, g_neckRollArc ? "ROLLED head (pre-VR-91)" : "roll-free");
     }
+    const auto QuickPartner = [&](const char* key, int def) {
+        char v[16] = "";
+        GetPrivateProfileStringA("Controllers", key, "", v, sizeof(v), ini);
+        return dvr::controller::parse_partner(v, def);
+    };
     dvr::controller::configure({int(GetPrivateProfileIntA("Controllers","DpadModifier",1,ini)),
         GetPrivateProfileIntA("Controllers","DpadFlip",0,ini)!=0,
-        GetPrivateProfileIntA("Controllers","PauseChord",1,ini)!=0});
+        GetPrivateProfileIntA("Controllers","PauseChord",1,ini)!=0,
+        QuickPartner("QuickSave",dvr::controller::PartnerA),QuickPartner("QuickLoad",dvr::controller::PartnerB)});
     ZoomTapSet(GetPrivateProfileIntA("Controllers","ZoomTap",1,ini)!=0,"ini");   // 2026-10-07: the mask lens zoom
     ZoomGestureSet(GetPrivateProfileIntA("Controllers","ZoomGesture",1,ini)!=0,"ini");
     ZoomGestureRadiusSet(IniFloat(ini,"Controllers","ZoomGestureRadiusCm",25.0f),"ini");
     ZoomGestureRightSet(IniFloat(ini,"Controllers","ZoomGestureRightCm",8.0f),"ini");
     const auto controller=dvr::controller::config();
-    Log("controls: modifier=%d dpad=%s X+Y=%d; Y=native, menu tap=START, modifier/hold+menu=BACK",
-        controller.modifier,controller.flip ? "right" : "left",int(controller.pauseChord));
+    Log("controls: modifier=%d dpad=%s X+Y=%d; Y=native, menu tap=START, modifier/hold+menu=BACK; quick save menu+%s, load menu+%s",
+        controller.modifier,controller.flip ? "right" : "left",int(controller.pauseChord),
+        dvr::controller::partner_key(controller.quickSave),dvr::controller::partner_key(controller.quickLoad));
     {   // Bind remapping: an absent key keeps its action on the shipped source (controller_binds.h).
         dvr::binds::Layout l;
         for (int a = 0; a < dvr::binds::ActionCount; ++a) {
@@ -4164,6 +4175,8 @@ static void OverlaySaveDefaults()
     WritePrivateProfileStringA("Controllers","DpadModifier",v,ini);
     WritePrivateProfileStringA("Controllers","DpadFlip",controller.flip ? "1" : "0",ini);
     WritePrivateProfileStringA("Controllers","PauseChord",controller.pauseChord ? "1" : "0",ini);
+    WritePrivateProfileStringA("Controllers","QuickSave",dvr::controller::partner_key(controller.quickSave),ini);
+    WritePrivateProfileStringA("Controllers","QuickLoad",dvr::controller::partner_key(controller.quickLoad),ini);
     WritePrivateProfileStringA("Controllers","ZoomTap",ZoomTapGet() ? "1" : "0",ini);
     WritePrivateProfileStringA("Controllers","ZoomGesture",ZoomGestureGet() ? "1" : "0",ini);
 

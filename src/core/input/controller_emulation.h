@@ -7,27 +7,51 @@
 namespace dvr::controller {
 // BioShock trilogy s63 numbering, adapted to Dishonored's held shortcuts.
 enum Modifier { Off=0, RightRest=1, R3=2, LeftRest=4 }; // value3 retired: grips stay gameplay inputs
-struct Config { int modifier=RightRest; bool flip=false, pauseChord=true; };
+// Quick save / quick load: the menu button held plus a face button (Partner), in
+// gameplay only. The chord owns that menu press, so it neither pauses nor opens the journal.
+enum Partner { NoPartner=0, PartnerA=1, PartnerB=2, PartnerX=3, PartnerY=4 };
+enum Quick { NoQuick=0, QuickSave=1, QuickLoad=2 };
+struct Config { int modifier=RightRest; bool flip=false, pauseChord=true; int quickSave=PartnerA, quickLoad=PartnerB; };
 inline Config normalize(Config c) {
     if(c.modifier==3)c.modifier=Off; // old grip configs must never steal the wheel
     if(c.modifier<Off || c.modifier>LeftRest)c.modifier=RightRest;
     if(c.modifier==RightRest)c.flip=false;
     if(c.modifier==LeftRest)c.flip=true;
+    if(c.quickSave<NoPartner || c.quickSave>PartnerY)c.quickSave=NoPartner;
+    if(c.quickLoad<NoPartner || c.quickLoad>PartnerY || c.quickLoad==c.quickSave)c.quickLoad=NoPartner;
     return c;
 }
 inline unsigned pack(Config c) {
     c=normalize(c);
-    return unsigned(c.modifier) | (c.flip ? 8u : 0u) | (c.pauseChord ? 16u : 0u);
+    return unsigned(c.modifier) | (c.flip ? 8u : 0u) | (c.pauseChord ? 16u : 0u) |
+        (unsigned(c.quickSave) << 5) | (unsigned(c.quickLoad) << 8);
 }
-inline Config unpack(unsigned v) {return {int(v&7),bool(v&8),bool(v&16)};}
+inline Config unpack(unsigned v) {return {int(v&7),bool(v&8),bool(v&16),int((v>>5)&7),int((v>>8)&7)};}
+inline const char* partner_key(int p) {
+    static const char* k[]={"None","A","B","X","Y"};
+    return (p>=NoPartner && p<=PartnerY) ? k[p] : "None";
+}
+inline int parse_partner(const char* v,int fallback) {
+    if(!v || !*v)return fallback;
+    for(int p=NoPartner;p<=PartnerY;++p){
+        const char* k=partner_key(p);int i=0;
+        while(k[i] && v[i] && (k[i]|32)==(v[i]|32))++i;
+        if(!k[i] && (!v[i] || v[i]==' ' || v[i]==';'))return p;
+    }
+    return fallback;
+}
+inline bool* partner(dvr::vr::InputSnapshot& s,int p) {
+    switch(p){case PartnerA:return &s.a;case PartnerB:return &s.b;case PartnerX:return &s.x;case PartnerY:return &s.y;default:return nullptr;}
+}
 inline std::atomic<unsigned> settingBits{pack(Config{})};
 inline Config config(){return unpack(settingBits.load());}
 inline void configure(Config c){settingBits.store(pack(c));}
 constexpr uint16_t Up=0x1, Down=0x2, Left=0x4, Right=0x8, Start=0x10, Back=0x20;
-struct Result {uint16_t buttons=0;bool modifier=false, suppressLeft=false,suppressRight=false,lean=false;};
+struct Result {uint16_t buttons=0;bool modifier=false, suppressLeft=false,suppressRight=false,lean=false;int quick=NoQuick;};
 struct Composer {
     unsigned settings=~0u;
-    bool chordLatch=false, menuWas=false, menuBack=false;
+    bool chordLatch=false, menuWas=false, menuBack=false, quickOwned=false;
+    bool* quickHeld=nullptr;
     uint64_t menuSince=0,startUntil=0;
     void reset(){*this=Composer{};}
     Result step(dvr::vr::InputSnapshot& s,Config c,uint64_t now,bool leanGameplay=false) {
@@ -45,6 +69,21 @@ struct Composer {
         if(chord)chordLatch=true;
         else if(!s.x && !s.y)chordLatch=false;
         if(chordLatch){s.x=false;s.y=false;}
+        // Quick save / load. Only while the menu button itself is down (not the X+Y chord),
+        // before the hold has become the journal, and in gameplay. Once it fires, the rest of
+        // that menu press and the partner button stay with the chord until both are let go.
+        if(s.menu && !chord && !menuBack && !quickOwned && leanGameplay){
+            for(int q=QuickSave;q<=QuickLoad;++q){
+                bool* b=partner(s,q==QuickSave ? c.quickSave : c.quickLoad);
+                if(b && *b){out.quick=q;quickOwned=true;quickHeld=b;break;}
+            }
+        }
+        if(quickOwned){
+            const bool partnerDown=quickHeld && *quickHeld;
+            if(quickHeld)*quickHeld=false;
+            if(!s.menu && !partnerDown){quickOwned=false;quickHeld=nullptr;}
+            s.menu=false;menuWas=false;menuBack=false;startUntil=0;
+        }
         const bool menu=s.menu || chord;
         // Same tap/hold/menu-modifier shape as BS1. Once BACK owns a gesture,
         // releasing its modifier first cannot turn its tail into a pause tap.
