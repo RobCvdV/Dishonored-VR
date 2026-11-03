@@ -559,6 +559,21 @@ static void OvlTabInteract()
                     ConfigWriteKey("Aim", "PhysicalPickupBookReachCm", v, "F10 Aim");
                 }
                 OvlTip("Books and notes are larger, so they have their own distance. A page opened by a grip attaches to that hand.");
+                bool yield = PickupYieldEnabled();
+                if (dvr::ovl::checkbox("Pointing wins over reach (experimental)", &yield)) {
+                    PickupSetYield(yield, "F10"); ConfigWriteKey("Aim", "PhysicalPickupYield", yield ? "1" : "0", "F10 Aim");
+                }
+                OvlTip("An item near a hand only takes over the aim when the palm is really close or the grip is squeezed. "
+                       "Otherwise what you point at is what you pick up, even with a book or note nearby.");
+                if (yield) {
+                    float close = PickupYieldCm();
+                    if (dvr::ovl::slider_float("Really close (cm)", &close, 5.f, 80.f, "%.0f")) {
+                        PickupSetYieldCm(close);
+                        char v[16]; _snprintf(v, sizeof(v), "%.0f", PickupYieldCm()); v[sizeof(v) - 1] = 0;
+                        ConfigWriteKey("Aim", "PhysicalPickupYieldCm", v, "F10 Aim");
+                    }
+                    OvlTip("Within this distance of the palm an item takes the aim without a squeeze.");
+                }
                 bool doors = PickupDoorsEnabled();
                 if (dvr::ovl::checkbox("Open doors by grabbing them", &doors)) {
                     PickupSetDoors(doors, "F10"); ConfigWriteKey("Aim", "PhysicalDoors", doors ? "1" : "0", "F10 Aim");

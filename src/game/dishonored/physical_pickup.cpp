@@ -154,6 +154,18 @@ static uint32_t g_ppGateByFocus = 0;                   // gate passes on a focus
 static std::atomic<int> g_ppCarryGripHand{-1};
 static std::atomic<uint64_t> g_ppCarryGripMs{0};
 static volatile LONG g_ppRayDriven = 0;
+// [Aim] PhysicalPickupYield (default 0): the reach target takes the engine's trace only when the palm
+// is within PhysicalPickupYieldCm of it, or that hand's grip is being squeezed and the pointing ray is
+// not already on a listed thing. Otherwise pointing drives, so a book or a bottle near the hand no
+// longer steals the aim from the coin being pointed at. A withheld target keeps no focus clock, so it
+// is not dropped and blocked for being unfocused while it was never offered.
+static std::atomic<bool>  g_ppYield{false};
+static std::atomic<float> g_ppYieldCloseM{0.25f};
+static std::atomic<float> g_ppGripNow[2] = { {0.0f}, {0.0f} };   // the physical grips, from the pad filter
+static bool     g_ppClaim = true;                                // the target may take the trace this tick
+static bool     g_ppDroveLast = false;                           // PickupRay drove the last interaction trace
+static double   g_ppPointFocusMs = 0;                            // last time pointing alone focused a listed thing
+static uint32_t g_ppWithheld = 0, g_ppClaimClose = 0, g_ppClaimGrip = 0;   // ticks, since the beat
 
 static bool PickupEnabled() { return g_ppOn.load(); }
 
@@ -518,13 +530,15 @@ static void PpGate(const PpPick& pick, const PpQuery& q, const bool* handOk, dou
 // hidden by the top one; from the hand that reaches for it, it is the first thing the ray meets.
 static bool PickupRay(float* origin, float* dir)
 {
-    if (!g_ppTarget || !PpGameplay()) return false;
+    g_ppDroveLast = false;
+    if (!g_ppTarget || !PpGameplay() || !g_ppClaim) return false;
     float d[3] = { g_ppTargetLoc[0] - g_ppTargetFrom[0], g_ppTargetLoc[1] - g_ppTargetFrom[1], g_ppTargetLoc[2] - g_ppTargetFrom[2] };
     if (!dvr::fireaim::normalize(d)) return false;
     const float back = 0.15f * g_posScaleUU;
     for (int i = 0; i < 3; ++i) origin[i] = g_ppTargetFrom[i] - d[i] * back;
     memcpy(dir, d, 12);
     InterlockedIncrement(&g_ppRayDriven);
+    g_ppDroveLast = true;
     return true;
 }
 
@@ -730,6 +744,7 @@ static void PhysicalPickupTick()
     PpNearest(objs, num, g_ppNear, g_ppNearN, &q, hand, handOk, &pick);
     dvr::crash::probe_end();
     if (pick.fault) ++g_ppFaults;
+    if (pick.focus && pick.f.listed && !g_ppDroveLast) g_ppPointFocusMs = now;   // pointing alone is on a listed thing
 
     // The beat, every 10 s of gameplay whether or not anything is in reach (it sat after the
     // "nothing within reach" return, so a run that never came near loot printed no cost at all).
@@ -744,13 +759,15 @@ static void PhysicalPickupTick()
             "over 1000 us in %u of %u frames (a frame of several ms on the game thread alone is what starves an eye: both "
             "counts must read 0 or close to it), slices cut by the 60 us budget %u, guarded-read faults %u | doors %s, carry %s, "
             "usables %s | pawn or talk targets refused %u (%u this run; counts targets whose class chain names a pawn or a talk "
-            "class, read by text: must read 0)",
+            "class, read by text: must read 0) | yield %s at %.0f cm: ticks withheld %u, taken by a close palm %u, by a squeeze %u",
             g_ppListN, byKind[0], byKind[1], byKind[2], byKind[3], byKind[4], g_ppNearN, g_ppSweeps, g_ppLastSweepMs,
             (long)g_ppRayDriven, g_ppTargetsByKind[0], g_ppTargetsByKind[1], g_ppTargetsByKind[2], g_ppTargetsByKind[3],
             g_ppTargetsByKind[4], g_ppSwallowed.load(), g_ppFired.load(), g_ppGateByFocus,
             g_ppReachM.load() * 100.0f, g_ppCostN ? g_ppCostUsSum / g_ppCostN : 0.0, g_ppCostUsMax, g_ppCostOver250,
             g_ppCostOver1000, g_ppCostN, g_ppSliceCut, g_ppFaults, g_ppDoorsOn.load() ? "ON" : "off",
-            g_ppCarryOn.load() ? "ON" : "off", g_ppUsablesOn.load() ? "ON" : "off", g_ppPawnTargets, g_ppPawnTargetsTotal);
+            g_ppCarryOn.load() ? "ON" : "off", g_ppUsablesOn.load() ? "ON" : "off", g_ppPawnTargets, g_ppPawnTargetsTotal,
+            g_ppYield.load() ? "ON" : "off", g_ppYieldCloseM.load() * 100.0f, g_ppWithheld, g_ppClaimClose, g_ppClaimGrip);
+        g_ppWithheld = g_ppClaimClose = g_ppClaimGrip = 0;
         g_ppCostUsSum = 0; g_ppCostUsMax = 0; g_ppCostN = 0; g_ppCostOver250 = 0; g_ppCostOver1000 = 0; g_ppSliceCut = 0;
         memset(g_ppTargetsByKind, 0, sizeof(g_ppTargetsByKind)); g_ppPawnTargets = 0; g_ppGateByFocus = 0;
     }
@@ -791,6 +808,28 @@ static void PhysicalPickupTick()
     memcpy(g_ppTargetFrom, hand[c->hand], 12);
     g_ppTargetHand = c->hand; g_ppTargetKind = c->kind;
 
+    // Yield: may this target take the engine's trace now? See g_ppYield.
+    bool claim = true;
+    if (g_ppYield.load()) {
+        const float palmCm = sqrtf(c->d2[c->hand]) / g_posScaleUU * 100.0f;
+        const float grip = g_ppGripNow[c->hand].load();
+        const bool close = palmCm <= g_ppYieldCloseM.load() * 100.0f;
+        const bool pointing = now - g_ppPointFocusMs < 200.0;
+        const bool squeeze = grip >= 0.3f && !pointing;
+        claim = close || squeeze;
+        if (close) ++g_ppClaimClose; else if (squeeze) ++g_ppClaimGrip; else ++g_ppWithheld;
+        if (claim != g_ppClaim)
+            DVR_LOG_EVERY_MS(DVR_CAT, ::dvr::log::Level::Info, 400,
+                "pickup/yield: target %s %s - palm %.0f cm (close at %.0f), grip %.2f, pointing on a listed thing %s",
+                kPpKindName[c->kind], claim ? (close ? "TAKES the trace (palm close)" : "TAKES the trace (grip squeezed)")
+                                            : "withheld, pointing drives", palmCm, g_ppYieldCloseM.load() * 100.0f, grip,
+                pointing ? "yes" : "no");
+    }
+    g_ppClaim = claim;
+    if (!claim) {                       // never offered: no focus clock runs against it
+        g_ppTargetSinceMs = now; g_ppFocusedLastMs = 0;
+    }
+
     // The engine's verdict: is its focused actor our target? A focus on ANOTHER listed thing in a
     // palm's reach also keeps the target: the trace aimed at the target is what produced that focus,
     // and dropping the target would swap the trace and lose it (PpGate takes the grip for it).
@@ -821,6 +860,7 @@ static bool PickupPadFilter(dvr::vr::InputSnapshot& raw, bool blocked)
     const bool fresh = now - g_ppReadyMs.load() <= 250;
     const uint32_t mask = (g_ppOn.load() && !blocked && fresh) ? g_ppReadyMask.load() : 0;
     float* grip[2] = { &raw.gripL, &raw.gripR };
+    g_ppGripNow[0].store(raw.gripL); g_ppGripNow[1].store(raw.gripR);
     for (int h = 0; h < 2; ++h) {
         const bool down = *grip[h] > (was[h] ? 0.7f : 0.9f);
         if (down && !was[h] && (mask & (1u << h))) {
@@ -936,7 +976,26 @@ static void PickupConfigure(const char* ini)
     PickupSetCarry(IniFloat(ini, "Aim", "PhysicalCarry", 1) != 0.0f, "ini [Aim] PhysicalCarry");
     PickupSetUsables(IniFloat(ini, "Aim", "PhysicalUsables", 1) != 0.0f, "ini [Aim] PhysicalUsables");
     PickupSet(IniFloat(ini, "Aim", "PhysicalPickup", 1) != 0.0f, "ini [Aim] PhysicalPickup");
+    PickupSetYieldCm(IniFloat(ini, "Aim", "PhysicalPickupYieldCm", 25));
+    PickupSetYield(IniFloat(ini, "Aim", "PhysicalPickupYield", 0) != 0.0f, "ini [Aim] PhysicalPickupYield");
 }
+
+static void PickupSetYield(bool on, const char* who)
+{
+    g_ppYield.store(on);
+    g_ppClaim = true;
+    Log("pickup/yield: %s (%s) - %s", on ? "ON" : "off", who,
+        on ? "a reach target takes the trace only with the palm close or the grip squeezed; pointing drives otherwise"
+           : "a reach target always takes the trace (the shipped behaviour)");
+}
+static bool PickupYieldEnabled() { return g_ppYield.load(); }
+static void PickupSetYieldCm(float cm)
+{
+    if (!(cm >= 5.0f)) cm = 5.0f;
+    if (cm > 80.0f) cm = 80.0f;
+    g_ppYieldCloseM.store(cm / 100.0f);
+}
+static float PickupYieldCm() { return g_ppYieldCloseM.load() * 100.0f; }
 
 static bool PickupCommand(const char* args)
 {
@@ -955,6 +1014,17 @@ static bool PickupCommand(const char* args)
     if (!strncmp(args, "usables ", 8) && DvrOnOff(args + 8, &b)) {
         PickupSetUsables(b, "seam");
         ConfigWriteKey("Aim", "PhysicalUsables", b ? "1" : "0", "the seam");
+        return true;
+    }
+    if (!strncmp(args, "yield ", 6) && DvrOnOff(args + 6, &b)) {
+        PickupSetYield(b, "seam");
+        ConfigWriteKey("Aim", "PhysicalPickupYield", b ? "1" : "0", "the seam");
+        return true;
+    }
+    if (sscanf(args, "yieldreach %f", &cm) == 1) {
+        PickupSetYieldCm(cm);
+        char v[16]; _snprintf(v, sizeof(v), "%.0f", PickupYieldCm()); v[sizeof(v) - 1] = 0;
+        ConfigWriteKey("Aim", "PhysicalPickupYieldCm", v, "the seam");
         return true;
     }
     if (sscanf(args, "doorreach %f", &cm) == 1) {
@@ -977,11 +1047,12 @@ static bool PickupCommand(const char* args)
         char v[16]; _snprintf(v, sizeof(v), "%.0f", PickupBookReachCm()); v[sizeof(v) - 1] = 0;
         ConfigWriteKey("Aim", "PhysicalPickupBookReachCm", v, "the seam");
     }
-    Log("pickup: on|off, reach <cm>, bookreach <cm>, doors on|off, doorreach <cm>, carry on|off, usables on|off (now %s, reach "
+    Log("pickup: on|off, reach <cm>, bookreach <cm>, doors on|off, doorreach <cm>, carry on|off, usables on|off, yield on|off, "
+        "yieldreach <cm> (yield %s at %.0f cm) (now %s, reach "
         "%.0f cm, books and notes %.0f cm, doors %s at %.0f cm, carry %s, usables %s, both at the door reach) | listed %u, "
         "sweeps %u (last %.0f ms), target %s [%s] (hand %d, focused %s), trace driven %ld, grips swallowed %u, Interact "
         "pressed %u, ready mask %u, pawn or talk targets refused this run %u",
-        g_ppOn.load() ? "ON" : "off", PickupReachCm(), PickupBookReachCm(), g_ppDoorsOn.load() ? "ON" : "off", PickupDoorReachCm(),
+        g_ppYield.load() ? "ON" : "off", PickupYieldCm(), g_ppOn.load() ? "ON" : "off", PickupReachCm(), PickupBookReachCm(), g_ppDoorsOn.load() ? "ON" : "off", PickupDoorReachCm(),
         g_ppCarryOn.load() ? "ON" : "off", g_ppUsablesOn.load() ? "ON" : "off",
         g_ppListN, g_ppSweeps, g_ppLastSweepMs,
         g_ppTarget ? "held" : "none", g_ppTarget && g_ppTargetKind < kPpKinds ? kPpKindName[g_ppTargetKind] : "-",
