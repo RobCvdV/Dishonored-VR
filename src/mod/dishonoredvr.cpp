@@ -175,6 +175,7 @@
 #undef DVR_CAT
 #define DVR_CAT ::dvr::log::Cat::pad
 #include "core/input/pad_bridge.cpp"
+#include "core/input/dinput_stub.cpp"
 #undef DVR_CAT
 #define DVR_CAT ::dvr::log::Cat::overlay
 #include "core/ui/overlay.cpp"

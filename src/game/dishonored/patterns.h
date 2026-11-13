@@ -354,6 +354,12 @@ static const uint8_t kAwarenessParentCallBytes[5]={0xe8,0xa7,0xfc,0xff,0xff};
 // ---- Import table slots ----
 static const uintptr_t kXIGetSlot = 0x00f946c4; // IAT slot: xinput1_3 ord 2
 static const uintptr_t kXISetSlot = 0x00f946c0; // IAT slot: xinput1_3 ord 3
+// IAT slot: DINPUT8!DirectInput8Create. UWindowsClient::Init (0x9c9d50) calls it
+// through the thunk 0xda540a (jmp [0xf94028]) at 0x9ca1e9, then CreateDevice(
+// GUID_SysMouse) into 0x145bd88 without checking the HRESULT; 0x9ca20b reads the
+// null vtable when there is no mouse. core/input/dinput_stub.cpp finds the slot by
+// name and checks it against this one.
+static const uintptr_t kDI8CreateSlot = 0x00f94028;
 
 // ---- SkelControl (AnimTree bone-override node) fields ----
 static const uint32_t kSkcName    = 0x5c;   // FName ControlName

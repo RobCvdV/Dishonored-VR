@@ -16,6 +16,10 @@ static double g_bwNext  = 0.0;
 // SteamVR's own windows: an alt-tab to a browser is deliberate and is left
 // alone. [Input] AutoFocus, plus a manual button on the overlay.
 static bool     g_autoFocus  = true;
+// [Input] StubMissingMouse: hand the engine a stand-in DirectInput mouse/keyboard
+// when Windows has none (core/input/dinput_stub.cpp). Only acts on a failed
+// CreateDevice, so it is on by default.
+static bool     g_diStubMissing = true;
 static volatile bool g_focusNow = false;
 static volatile bool g_fovHuntGo = false;  // 30.48: scan ctrl/pawn/cam for the
                                            // LIVE FOV field (overlay button)

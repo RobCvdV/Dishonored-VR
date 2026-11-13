@@ -2246,6 +2246,8 @@ static void LoadConfig()
         if (g_fovLever > 0.0f) Log("config: FOV lever armed at %.0f deg", lv);
     }
     g_autoFocus = IniFloat(ini, "Input", "AutoFocus", 1) != 0.0f;
+    g_diStubMissing = IniFloat(ini, "Input", "StubMissingMouse", 1) != 0.0f;
+    if (!g_diStubMissing) Log("config: [Input] StubMissingMouse=0 - a PC without a mouse will crash at startup");
     // 40.3: NOW 98, and the measurement below is what it converged on. The
     // restore that 40.2b was waiting for happened (4032x2268 + FovLever=130),
     // and the tester then tuned world scale by feel in the F10 overlay and

@@ -1,3 +1,32 @@
+## 2026-11-13: No mouse attached crashes the engine at startup (Dishonored.exe+0x5ca20b)
+
+Symptom: "Fatal error!" before the first frame, stack 0x9ca20b, 0x636cf2, 0xa14f72, 0x9e13a7, 0x9e16fa,
+0x9e3ad6, 0x9e3c4a, 0x9e3d20, 0xec44f3; `dishonored_vr_crash.txt` reads `access violation reading 00000000`
+with `backend not up yet`; no `Launch.log` is written. It reproduced on every launch, in two installs, on a
+machine where `GetSystemMetrics(SM_MOUSEPRESENT)` was 0 and no Mouse, Keyboard or HIDClass device was
+present (a wireless receiver unplugged). The mod, its ini and the plugins were byte-identical to the
+previous working runs.
+
+Derivation (static, capstone over the exe): 0x9c9d50 is `UWindowsClient::Init` (it pushes L"Launch",
+L"UWindowsClient" and the L"WinDrv.Accessibility" keys). At 0x9ca1e9 it calls `DirectInput8Create` through
+the thunk 0xda540a (`jmp [0xf94028]`, `kDI8CreateSlot`) into 0x145bd80, then `CreateDevice(GUID_SysMouse,
+&0x145bd88, 0)` (vtable +0x0c, at 0x9ca204) and never reads the HRESULT; 0x9ca20b `mov ecx,[eax]` loads the
+null device's vtable for `SetDataFormat` (+0x2c). The return addresses above it are the engine init chain
+(WinMain 0xec44f3, GuardedMain 0x9e3d20, the splash 0x9e3ad6, `GEngine->Init` via vtable +0x140 at 0x9e13a5,
+`UGameEngine::Init` 0xa14f72, the client's Init via +0x124 at 0x636cf0).
+
+Census of the 27 references to 0x145bd88: the engine calls SetDataFormat (+0x2c), SetCooperativeLevel
+(+0x34), SetProperty (+0x18, DIPROP_BUFFERSIZE 0x3ff), Acquire (+0x1c), Unacquire (+0x20), Poll (+0x64),
+GetDeviceData (+0x28) and Release (+0x08, the only call guarded by a null test). No keyboard device is made
+through DirectInput here.
+
+Fix (`core/input/dinput_stub.cpp`, `[Input] StubMissingMouse`, default 1): the exe's DirectInput8Create
+import is wrapped from DllMain, and CreateDevice on the returned interface is patched; only a FAILED (or
+null) system mouse or keyboard is replaced by a device that accepts every call and never reports input.
+A real mouse is passed through untouched (`input: system mouse created by DirectInput ... the real device
+is used`). Host test: `tools/dinput-stub-host.ps1` drives the decision and the engine's call sequence
+through the raw vtable offsets above. Not yet confirmed in the game.
+
 ## 2026-10-05: Attached hand effects drift during locomotion, corrected candidate
 
 Scope: the attached Heart glow, not the Heart backing material or a stereo

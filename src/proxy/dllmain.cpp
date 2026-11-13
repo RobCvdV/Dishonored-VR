@@ -79,6 +79,10 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
         // are loader-lock-safe. From the game's first poll we answer "pad
         // connected" (neutral state until the VR controllers come online).
         if (!g_disabled) InstallPadHook();
+        // The missing-mouse stand-in: the exe calls DirectInput8Create once,
+        // during engine init, so the import must be swapped before that. Same
+        // loader-lock rules as the XInput hook (kernel32 only).
+        if (!g_disabled) DInputStubInstall();
         // Install only the verified jump here. Profile/config work happens
         // later on the engine startup lane, outside the loader lock.
         if (!g_disabled) GameOptsInstallDefaultsHook();
