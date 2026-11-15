@@ -71,7 +71,9 @@ static int WaHandFor(const char* asset, bool* known)
     if (known) *known = true;
     if (asset && (strstr(asset, "sword") || strstr(asset, "Sword")))
         return g_waSwordHand;
+    // Daud's wrist-mounted crossbow is DLC06_WristBow.
     if (asset && (strstr(asset, "crossbow") || strstr(asset, "Crossbow") ||
+                  strstr(asset, "WristBow") ||
                   strstr(asset, "bolt")     || strstr(asset, "Bolt")))
         return g_waXbowHand;
     // VR-57: the pistol and its loaded bullet ride the same hand as the crossbow -

@@ -308,14 +308,19 @@ static void GraftDiscover()
                                ? RealName(*(uint32_t*)(ou + kNameOff)) : NULL;
                 // 35.7: the archetype template's controls are the donors -
                 // persistent, our audited class, nobody's live rig.
-                if (on && !strcmp(on, "Ply_Player_at") && g_graftDonorN < 3) {
+                // Corvo's tree is Ply_Player_at; the DLCs' Daud trees are
+                // DLC06_PlyDaud_at style names, so accept any Ply*_at template.
+                const size_t onLen = on ? strlen(on) : 0;
+                const bool playerTpl = on && strstr(on, "Ply") && onLen > 3 &&
+                                       !strcmp(on + onLen - 3, "_at");
+                if (playerTpl && g_graftDonorN < 3) {
                     g_graftDonorIdx[g_graftDonorN] = i;      // 35.8: liveness
                     g_graftDonorCls[g_graftDonorN] =
                         RangeReadable(o + kClassOff, 4) ? *(void**)(o + kClassOff)
                                                         : NULL;
                     g_graftDonor[g_graftDonorN++] = o;
-                    Log("graft: DONOR %d = %p (Ply_Player_at template)",
-                        g_graftDonorN, (void*)o);
+                    Log("graft: DONOR %d = %p (%s template)",
+                        g_graftDonorN, (void*)o, on);
                 }
                 if (shown < 40) {
                     const char* oc = (ou && !((uintptr_t)ou & 3)) ?

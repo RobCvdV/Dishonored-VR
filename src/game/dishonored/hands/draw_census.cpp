@@ -234,6 +234,26 @@ static HRESULT __stdcall DcDrawPrim(IDirect3DDevice9* self, D3DPRIMITIVETYPE typ
 
 
 // The detour. Everything expensive sits behind the pending-palette gate.
+// The player's first-person arm meshes, by their measured draw shape. The two
+// story DLCs play as Daud, whose arms are a different asset
+// (DLC06_Skm_Player_Daud: 6794 triangles, 4148 vertices, 45 palette bones,
+// drawn with the same view-model shader as Corvo's), so a lock that knew only
+// Corvo's shape never armed there and the game's own arms stayed on screen.
+// [Hands] ArmMeshPrims / ArmMeshVerts still name one extra shape to accept.
+struct DcArmShape { uint32_t prims, verts; const char* who; };
+static const DcArmShape kDcArmShapes[] = {
+    { 4448, 2771, "Corvo's" },
+    { 6794, 4148, "Daud's" },
+};
+
+static const char* DcArmShapeName(uint32_t prims, uint32_t verts)
+{
+    for (const DcArmShape& s : kDcArmShapes)
+        if (s.prims == prims && s.verts == verts) return s.who;
+    if (prims == g_msWantPrims && verts == g_msWantVerts) return "the ini's";
+    return NULL;
+}
+
 static HRESULT __stdcall DcDrawIndexed(IDirect3DDevice9* self, D3DPRIMITIVETYPE type,
                                        INT baseVertex, UINT minIndex, UINT numVertices,
                                        UINT startIndex, UINT primCount)
@@ -464,9 +484,25 @@ static HRESULT __stdcall DcDrawIndexed(IDirect3DDevice9* self, D3DPRIMITIVETYPE 
     }
 
     int slot = -1;
-    const int have = g_dcN;
+    int have = g_dcN;
     for (int i = 0; i < have; i++)
         if (DcSame(&g_dcDraw[i], &d)) { slot = i; break; }
+    // The table never empties on its own, and the auto-arm below needs a row.
+    // After enough distinct draws (a long session, or the title screen and a
+    // level before a DLC campaign loads) an arm mesh drawn from NEW buffers
+    // found the table full and could never lock: Daud's arms on a launch that
+    // went through the main campaign first. With no lock held nothing indexes
+    // the table, so start it over for a draw that has an arm shape.
+    if (slot < 0 && have >= DC_MAX && g_msAuto && g_msOn && !g_dcHideVb &&
+        type == D3DPT_TRIANGLELIST && DcArmShapeName(primCount, numVertices)) {
+        Log("dc/auto: census table full (%d rows) with an arm-shaped draw "
+            "(prims=%u verts=%u) not in it - starting the table over so the "
+            "lock can arm", have, primCount, numVertices);
+        g_dcHideAt = -1;
+        _ReadWriteBarrier();
+        g_dcN = 0;
+        have = 0;
+    }
     if (slot < 0 && have < DC_MAX) {
         // Fill the row COMPLETELY before publishing it, so the reporter on the
         // other thread never walks a half-built entry.
@@ -491,9 +527,10 @@ static HRESULT __stdcall DcDrawIndexed(IDirect3DDevice9* self, D3DPRIMITIVETYPE 
         // buffers. The signature is exact on purpose - a different asset does
         // not match and is left alone - and the log names what it locked onto,
         // so a wrong match is visible rather than mysterious.
+        const char* armWho = NULL;
         if (g_msAuto && g_msOn && !g_dcHideVb && r->hasBlendIdx && r->hasBlendWt &&
-            r->prims == g_msWantPrims && r->numVerts == g_msWantVerts &&
-            r->primType == D3DPT_TRIANGLELIST) {
+            r->primType == D3DPT_TRIANGLELIST &&
+            (armWho = DcArmShapeName(r->prims, r->numVerts)) != NULL) {
             g_dcHideVb = r->vb; g_dcHideIb = r->ib;
             g_dcHideAt = slot; g_dcAutoArmed = 1; g_msAutoArmed = 1;
             g_dcHideSlice = -1; g_dcSliceMask = 0;
@@ -502,10 +539,10 @@ static HRESULT __stdcall DcDrawIndexed(IDirect3DDevice9* self, D3DPRIMITIVETYPE 
             g_msLockFrame = dvr::frame::count();
             Log("dc/auto: LOCKED onto the arm mesh by signature - prims=%u "
                 "verts=%u bones=%u skin=IW vb=%p ib=%p (row %d). This is the "
-                "shape measured for Corvo's first-person arms; [Hands] "
-                "ArmMeshPrims / ArmMeshVerts change what is looked for, and "
+                "shape measured for %s first-person arms; [Hands] "
+                "ArmMeshPrims / ArmMeshVerts add one more shape to look for, and "
                 "ArmSplitAuto=0 turns this off and restores Numpad 6.",
-                r->prims, r->numVerts, r->bones, r->vb, r->ib, slot);
+                r->prims, r->numVerts, r->bones, r->vb, r->ib, slot, armWho);
         }
         const uint32_t f = dvr::frame::count();
         if (r->lastFrame != f) { r->lastFrame = f; r->frames++; }

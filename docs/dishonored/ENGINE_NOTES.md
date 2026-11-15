@@ -1,3 +1,24 @@
+## 2026-11-15: Daud's first-person arms (Knife of Dunwall, Brigmore Witches)
+
+Both story DLCs play as Daud. His view-model arms are `DLC06_Skm_Player_Daud` /
+`DLC07_Skm_Player_Daud` on `DisDLC06PlayerPawn` / `DisDLC07PlayerPawn` (subclasses of
+DishonoredPlayerPawn; the component is still `pMesh`, so `Skm_Player` name tests hold). The
+draw measured in both DLCs on the simulator: 6794 triangles, 4148 vertices, 45 palette bones,
+skin=IW, the same view-model vertex shader as Corvo's 4448 / 2771 / 48. The anim tree template
+is `DLC06_PlyDaud_at` (Corvo: `Ply_Player_at`, which stays loaded in the DLCs too). His
+wrist crossbow mesh is `DLC06_WristBow`, its bolt `DLC06_Wrist_bolt_01`.
+
+- The arm lock only knew Corvo's shape, so in the DLCs nothing locked and the game's own
+  arms were drawn. It now accepts both shapes plus the ini's.
+- The census table never empties; a full table left a newly-seen arm draw with no row, and
+  the auto-lock needs a row. With no lock held, an arm-shaped draw now restarts the table.
+- Daud's skinning graph is one component, so the arms split geometrically, which named the
+  low-x arm side 1. Corvo's graph split names the +x arm side 1 (the one the left controller
+  drives, headset-verified). Side 1 is now pinned to the larger lateral coordinate; without
+  that the controllers drove the opposite hands.
+- Full-arm IK refuses on Daud (the shipped rig is Corvo's mesh) and falls back to hands only.
+  A Daud rig in `assets/vr/` would need the owner's say-so.
+
 ## 2026-10-05: Attached hand effects drift during locomotion, corrected candidate
 
 Scope: the attached Heart glow, not the Heart backing material or a stereo

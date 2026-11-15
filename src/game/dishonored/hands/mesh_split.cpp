@@ -490,6 +490,20 @@ static bool MsSides(void)
         const float d = (sA[a] > sB[a]) ? (sA[a] - sB[a]) : (sB[a] - sA[a]);
         if (d > best) { best = d; axis = a; }
     }
+    // Side 1 is the hand the LEFT controller drives. Which arm the split calls
+    // side 1 is an accident of the method (the larger graph component, or the
+    // low side of a geometric cut), so pin it to the arm Corvo's mesh puts there
+    // - the one headset-verified layout: side 1 is the larger coordinate on the
+    // lateral axis. Daud's arms (the DLCs) split geometrically and came out the
+    // other way round, which put each controller on the opposite hand.
+    if (sA[axis] < sB[axis]) {
+        for (int b = 0; b < g_msBones; b++)
+            if (g_msBoneSide[b]) g_msBoneSide[b] = (uint8_t)(3 - g_msBoneSide[b]);
+        for (int a = 0; a < 3; a++) { const float t = sA[a]; sA[a] = sB[a]; sB[a] = t; }
+        const int t = nA; nA = nB; nB = t;
+        Log("ms: sides swapped so side A is the larger lateral coordinate, as on "
+            "Corvo's arms - the left controller keeps driving the same arm");
+    }
     g_msSideAxis = axis;
     g_msSideSign[1] = sA[axis]; g_msSideSign[2] = sB[axis];
     Log("ms: side A = %d bones, centroid (%.1f %.1f %.1f); side B = %d bones, "
