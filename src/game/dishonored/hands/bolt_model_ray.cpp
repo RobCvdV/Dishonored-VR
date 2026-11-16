@@ -236,6 +236,20 @@ int dvr::hands::aim_item_kind(int hand)
     return (int)InterlockedCompareExchange(&g_rflSlotGun[slot], 0, 0);
 }
 
+// The aiming hand holds the crossbow (not the pistol), for the crossbow aim offset.
+bool dvr::hands::aim_item_is_crossbow(int hand)
+{
+    if (hand < 0 || hand > 1) return false;
+    const int slot = (hand == g_waXbowHand) ? 2 : 1;
+    return InterlockedCompareExchange(&g_rflSlotXbow[slot], 0, 0) != 0;
+}
+
+// The player is Daud (Knife of Dunwall, Brigmore Witches), not Corvo.
+bool dvr::hands::player_is_daud()
+{
+    return InterlockedCompareExchange(&g_playerDaud, 0, 0) != 0;
+}
+
 // The engine's equipped item for a hand. Slot 1 is the primary, slot 2 the
 // secondary, and the two hand assignments say which is which.
 static void* BrHeldFor(int hand)

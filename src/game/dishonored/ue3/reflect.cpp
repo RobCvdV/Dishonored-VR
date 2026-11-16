@@ -456,6 +456,7 @@ static void RflStateTick(void)
         char cls[64]; _snprintf(cls, sizeof(cls), "%s", found[u]); cls[63] = 0;
         if (char* sp = strchr(cls, ' ')) *sp = 0;            // the class, not the object name
         const LONG gun = (strstr(cls, "WepCrossbow") || strstr(cls, "WepPistol")) ? 1 : 2;
+        InterlockedExchange(&g_rflSlotXbow[u], strstr(cls, "WepCrossbow") ? 1 : 0);
         if (InterlockedExchange(&g_rflSlotGun[u], gun) != gun)
             Log("crosshair: equip slot %d holds '%s' -> %s for the other-items reticle offset", u,
                 cls[0] ? cls : "nothing", gun == 1 ? "a GUN (its aim is kept)" : "another item (offset applies)");

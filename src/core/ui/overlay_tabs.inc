@@ -395,6 +395,10 @@ static void OvlTabAim()
             _snprintf(rv, sizeof(rv), "%.3f", rc.sizeDeg); ConfigWriteKey("Crosshair", "SizeDeg", rv, "F10 Aim");
             _snprintf(rv, sizeof(rv), "%.2f", rc.otherXDeg); ConfigWriteKey("Crosshair", "OtherItemsX", rv, "F10 Aim");   // VR-189
             _snprintf(rv, sizeof(rv), "%.2f", rc.otherYDeg); ConfigWriteKey("Crosshair", "OtherItemsY", rv, "F10 Aim");
+            _snprintf(rv, sizeof(rv), "%.2f", rc.xbowXDeg[0]); ConfigWriteKey("Crosshair", "CrossbowX", rv, "F10 Aim");
+            _snprintf(rv, sizeof(rv), "%.2f", rc.xbowYDeg[0]); ConfigWriteKey("Crosshair", "CrossbowY", rv, "F10 Aim");
+            _snprintf(rv, sizeof(rv), "%.2f", rc.xbowXDeg[1]); ConfigWriteKey("Crosshair", "CrossbowDaudX", rv, "F10 Aim");
+            _snprintf(rv, sizeof(rv), "%.2f", rc.xbowYDeg[1]); ConfigWriteKey("Crosshair", "CrossbowDaudY", rv, "F10 Aim");
             const char* rk[3] = { "ColorR", "ColorG", "ColorB" };
             for (int i = 0; i < 3; ++i) { _snprintf(rv, sizeof(rv), "%d", rc.rgb[i]); ConfigWriteKey("Crosshair", rk[i], rv, "F10 Aim"); }
         }

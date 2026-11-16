@@ -45,7 +45,10 @@ static void PeLatch(void* obj)
                !strstr(cn, "Tweaks") && !strstr(cn, "Specific")) {
         g_clsPawn = cls; g_pePawn = (uint8_t*)obj;
         g_fbPawnMs = MaimNowMs(); g_fbPvrSince = 0;   // 38.68: fresh pawn
-        Log("handmesh: latched pawn '%s' @ %p (from the event stream)", cn, obj);
+        const LONG daud = (strstr(cn, "DLC06") || strstr(cn, "DLC07")) ? 1 : 0;
+        InterlockedExchange(&g_playerDaud, daud);
+        Log("handmesh: latched pawn '%s' @ %p (from the event stream) - playing as %s",
+            cn, obj, daud ? "DAUD" : "Corvo");
     }
 }
 

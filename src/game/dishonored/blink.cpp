@@ -552,6 +552,68 @@ extern "C" void __cdecl BlinkAimHook(void* self, uint8_t* framePtr)
 }
 
 
+// THE STORY DLCs: THE SWEEP CAN LATCH SOMEONE ELSE'S BLINK.
+//
+// In Knife of Dunwall the Whalers blink too, so a level holds several live
+// ActivePowerComponent_Blink objects and BlinkLatch takes the first one it
+// meets. Measured 2026-11-16 as Daud: `blinkdir: 144 calls (0 ours) | ray
+// ready 0, refused 0 (not sampled)` on every cast - the hook ran for the
+// player's own Blink and refused it as a stranger, so Blink aimed with the
+// head. The call itself names the player's Blink: it is the one whose Outer
+// chain reaches the player pawn, or failing a readable chain, the one the
+// engine hands the head's own view vector (an NPC's is aimed at its target).
+// Either proof re-latches onto the caller.
+static bool BlinkOwnedByPlayer(uint8_t* o)
+{
+    if (!g_pePawn) return false;
+    uint8_t* cur = o;
+    for (int lvl = 0; lvl < 4; lvl++) {
+        if (!RangeReadable(cur + kOuterOff, 4)) return false;
+        uint8_t* out = *(uint8_t**)(cur + kOuterOff);
+        if (!out || ((uintptr_t)out & 3)) return false;
+        if (out == g_pePawn) return true;
+        cur = out;
+    }
+    return false;
+}
+
+static bool BlinkAimsAlongView(const float* eng)
+{
+    if (!CamStillValid() || !RangeReadable(g_camObj + kCamFwd, 12)) return false;
+    const float* f = (const float*)(g_camObj + kCamFwd);
+    float a[3] = { eng[0], eng[1], eng[2] }, b[3] = { f[0], f[1], f[2] };
+    const float nb = sqrtf(b[0]*b[0] + b[1]*b[1] + b[2]*b[2]);
+    if (!(nb > 0.9f && nb < 1.1f)) return false;             // not a basis row
+    if (!dvr::fireaim::normalize(a) || !dvr::fireaim::normalize(b)) return false;
+    return dvr::fireaim::dot(a, b) > 0.9945f;                 // within ~6 degrees
+}
+
+static bool BlinkAdoptCaller(uint8_t* o, const float* eng)
+{
+    static uint8_t* refused = NULL;                           // one verdict per object
+    if (o == refused) return false;
+    if (!RangeReadable(o, kClassOff + 4)) return false;
+    const char* cn = ObjClassName(o);
+    if (!cn || !strstr(cn, "ActivePowerComponent_Blink")) return false;
+    const bool owned = BlinkOwnedByPlayer(o);
+    const bool view  = !owned && BlinkAimsAlongView(eng);
+    if (!owned && !view) return false;     // not refused for good: the view test may pass next call
+    void**   objs = *(void***)kGObjHdr;
+    uint32_t num  = *(uint32_t*)(kGObjHdr + 4);
+    uint32_t idx  = 0;
+    if (objs && !((uintptr_t)objs & 3) && num < 4000000)
+        for (uint32_t i = 1; i < num; i++) if ((uint8_t*)objs[i] == o) { idx = i; break; }
+    if (!idx) { refused = o; return false; }
+    Log("blink: RE-LATCHED onto the Blink the player is casting @ %p (GObjects[%u], %s) - the "
+        "sweep had latched %p, another character's Blink (the DLC Whalers blink too)",
+        (void*)o, idx, owned ? "its Outer chain reaches the player pawn"
+                             : "the engine handed it the head's own view vector",
+        (void*)g_blkObj);
+    g_blkObj = o; g_blkIdx = idx; g_blkCls = *(void**)(o + kClassOff);
+    g_blkPawnAt = g_pePawn;
+    return true;
+}
+
 extern "C" void __cdecl BlinkDirHook(void* self, uint8_t* framePtr, float* eng)
 {
     (void)framePtr;
@@ -564,7 +626,8 @@ extern "C" void __cdecl BlinkDirHook(void* self, uint8_t* framePtr, float* eng)
     g_blkDirLen = len;
     if (!(len > 0.001f)) return;
     uint8_t* o = (uint8_t*)self;
-    if (!o || ((uintptr_t)o & 3) || o != g_blkObj) return;   // player's Blink only
+    if (!o || ((uintptr_t)o & 3)) return;
+    if (o != g_blkObj && !BlinkAdoptCaller(o, eng)) return;   // player's Blink only
     InterlockedIncrement(&g_blkDirMine);
     if (!g_blkDirAim || !g_blkAimDrive) return;              // observe-only
     float d[3];

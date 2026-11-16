@@ -104,6 +104,10 @@ static bool FindFpMesh();
 
 static uint8_t* g_peCtrl  = NULL;
 static uint8_t* g_pePawn  = NULL;
+// The story DLCs (Knife of Dunwall DLC06, Brigmore Witches DLC07) play as Daud,
+// whose pawn class is DisDLC06PlayerPawn / DisDLC07PlayerPawn. Set on the pawn latch
+// from the class name, read from any lane (per-character crossbow aim offset).
+static volatile LONG g_playerDaud = 0;
 
 // VR-143: THE STAND-UP STALL PROBE, and the script lane's own clock.
 //

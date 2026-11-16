@@ -145,6 +145,8 @@ static volatile LONG g_rflPrimaryKind = 0;
 // type and upgrade counts (they change the loaded ammo, not the equipped item), and the
 // DLC crossbow (DisDLC06WepCrossbow extends DisWepCrossbow) matches on "WepCrossbow".
 static volatile LONG g_rflSlotGun[3] = { 0, 0, 0 };
+// Per equip slot: 1 when the gun above is the crossbow (Corvo's or Daud's), 0 otherwise.
+static volatile LONG g_rflSlotXbow[3] = { 0, 0, 0 };
 static volatile LONG g_rflPrimaryKindTick = 0;
 // The LEFT hand, published with the right (same read, same g_rflPrimaryKindTick): 0 nothing
 // equipped, 1 a power (m_EquipUsageInfo[Secondary], the powers are not socketed), 2 another

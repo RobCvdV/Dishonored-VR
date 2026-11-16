@@ -58,6 +58,10 @@ void forget_model_ray(const char* why);
 // VR-189: what the aiming hand holds. 0 = unknown, 1 = a pistol or a crossbow (any
 // ammunition, any upgrade, the DLC crossbow), 2 = anything else. Present lane.
 int aim_item_kind(int hand);
+// The aiming hand holds the crossbow specifically (Corvo's or Daud's), not the pistol.
+bool aim_item_is_crossbow(int hand);
+// The player pawn is Daud's (the story DLCs). Separate crossbow offsets per character.
+bool player_is_daud();
 } // namespace dvr::hands
 namespace dvr::aim {
 struct Ray {
@@ -172,7 +176,11 @@ struct Config { bool dot = false, laser = false; int hand = 0; float distanceM =
                 // VR-189: one global reticle offset for everything EXCEPT the pistol and
                 // the crossbow, degrees in the controller's frame (+x right, +y up). It
                 // turns the shared ray, so the dot and the aim move together.
-                float otherXDeg = 0.0f, otherYDeg = -48.0f; };   // the tester's tuned position (2026-09-22, fourth pass)  // VR-57 test 1: the HEAD-anchored control
+                float otherXDeg = 0.0f, otherYDeg = -48.0f;
+                // The crossbow's own aim offset, per character ([0] Corvo, [1] Daud), degrees
+                // in the controller's frame (+x right, +y up). Turns the shared ray while the
+                // crossbow is held, so the dot and the bolt move together.
+                float xbowXDeg[2] = {0.0f, 0.0f}, xbowYDeg[2] = {0.0f, 0.0f}; };   // the tester's tuned position (2026-09-22, fourth pass)  // VR-57 test 1: the HEAD-anchored control
                                              // dot, which no controller enters. See
                                              // core/vr/aim_visual.h for what it settles.
 Config config();

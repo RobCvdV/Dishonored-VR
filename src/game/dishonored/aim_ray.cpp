@@ -85,6 +85,8 @@ void configure(const Config& cfg, const char* origin) {
     g_config.laser = false;
     for (float* o : { &g_config.otherXDeg, &g_config.otherYDeg })
         *o = std::isfinite(*o) ? (*o < -90 ? -90 : *o > 90 ? 90 : *o) : 0;
+    for (float* o : { &g_config.xbowXDeg[0], &g_config.xbowYDeg[0], &g_config.xbowXDeg[1], &g_config.xbowYDeg[1] })
+        *o = std::isfinite(*o) ? (*o < -45 ? -45 : *o > 45 ? 45 : *o) : 0;
     g_modelRequested.store(cfg.modelRay);
     g_ray = Ray{};
     { std::lock_guard<std::mutex> lock(g_fireMutex); g_fireFrame = {}; }
@@ -99,6 +101,9 @@ void configure(const Config& cfg, const char* origin) {
     DVR_INFO("crosshair: colour %d/%d/%d (RGB)", rgb[0], rgb[1], rgb[2]);
     DVR_INFO("crosshair: other-items offset x %+.1f y %+.1f deg (everything but the pistol and the crossbow; "
              "the dot and the aim move together)", g_config.otherXDeg, g_config.otherYDeg);
+    DVR_INFO("crosshair: crossbow offset Corvo x %+.1f y %+.1f, Daud x %+.1f y %+.1f deg "
+             "(the dot and the bolt move together)", g_config.xbowXDeg[0], g_config.xbowYDeg[0],
+             g_config.xbowXDeg[1], g_config.xbowYDeg[1]);
     DVR_INFO("crosshair: config from %s Dot=%d Laser=%d Hand=%s DistanceM=%.2f SizeDeg=%.2f "
              "ControlDot=%d (XR LOCAL fixed-distance guide; FireFromHand independently controls launch%s)",
              origin, g_config.dot, g_config.laser, g_config.hand ? "right" : "left", cfg.distanceM,
@@ -283,7 +288,12 @@ void tick(bool gameplay, bool projectionWanted) {
     // Turned HERE, before both publications, so the dot and the shot stay one ray.
     {
         static int kindWas = -1; static bool usedWas = false;
+        static int xbowWas = -1;
         const int kind = dvr::hands::aim_item_kind(hand);
+        const int who = dvr::hands::player_is_daud() ? 1 : 0;
+        const bool xbow = kind == 1 && dvr::hands::aim_item_is_crossbow(hand);
+        const float xbX = g_config.xbowXDeg[who], xbY = g_config.xbowYDeg[who];
+        int xbowUsed = 0;
         const bool want = g_config.otherXDeg != 0 || g_config.otherYDeg != 0;
         bool used = false;
         g_ray.baseOk = false;
@@ -301,6 +311,12 @@ void tick(bool gameplay, bool projectionWanted) {
                     turn_offset(g_ray.dirXr, g_ray.offRightXr, g_ray.offUpXr, g_config.otherXDeg, g_config.otherYDeg);
                     used = true;
                 }
+                // The crossbow's own offset, per character. The bolt is launched at the
+                // dot, so turning the ray here moves both.
+                if (xbow && (xbX != 0 || xbY != 0)) {
+                    turn_offset(g_ray.dirXr, g_ray.offRightXr, g_ray.offUpXr, xbX, xbY);
+                    xbowUsed = 1 + who;
+                }
             }
         }
         if (kind != kindWas || used != usedWas) {
@@ -310,6 +326,11 @@ void tick(bool gameplay, bool projectionWanted) {
                      used ? "APPLIED" : !want ? "zero" : kind == 1 ? "skipped (their aim is kept)" :
                      kind == 0 ? "skipped until the item is known" : "not applied (no valid ray)");
             kindWas = kind; usedWas = used;
+        }
+        if (xbowUsed != xbowWas) {
+            DVR_INFO("crosshair: crossbow offset %s", xbowUsed == 0 ? "not applied" :
+                     xbowUsed == 2 ? "APPLIED for Daud" : "APPLIED for Corvo");
+            xbowWas = xbowUsed;
         }
     }
 
@@ -555,6 +576,26 @@ bool draw_reticle_ui() {
     ImGui::SameLine();
     if (dvr::ovl::button("Reset to default")) { cfg.otherXDeg = 0.0f; cfg.otherYDeg = -48.0f; changed = true; }
     ov::tip("The tested position (0, -48).");
+    // Per character: Daud's wrist crossbow (the story DLCs) sits differently from Corvo's.
+    {
+        const int who = dvr::hands::player_is_daud() ? 1 : 0;
+        ImGui::SeparatorText("Crossbow aim offset (dot and bolt move together)");
+        ImGui::TextDisabled("Playing as %s now. Each character keeps its own offset.", who ? "Daud" : "Corvo");
+        static const char* kWho[2] = { "Corvo", "Daud" };
+        for (int c = 0; c < 2; ++c) {
+            ImGui::PushID(c);
+            char lx[64], ly[64];
+            _snprintf(lx, sizeof(lx), "%s crossbow X (deg)%s", kWho[c], c == who ? "  <- now" : "");
+            _snprintf(ly, sizeof(ly), "%s crossbow Y (deg)", kWho[c]);
+            changed |= dvr::ovl::slider_float(lx, &cfg.xbowXDeg[c], -45.0f, 45.0f, "%+.1f");
+            ov::tip("Positive moves the dot and the bolt to the right of where the crossbow points.");
+            changed |= dvr::ovl::slider_float(ly, &cfg.xbowYDeg[c], -45.0f, 45.0f, "%+.1f");
+            ov::tip("Positive moves the dot and the bolt up.");
+            char lr[48]; _snprintf(lr, sizeof(lr), "Centre %s crossbow", kWho[c]);
+            if (dvr::ovl::button(lr)) { cfg.xbowXDeg[c] = cfg.xbowYDeg[c] = 0; changed = true; }
+            ImGui::PopID();
+        }
+    }
     if (changed) configure(cfg, "F10 Aim");
     return changed;
 }
