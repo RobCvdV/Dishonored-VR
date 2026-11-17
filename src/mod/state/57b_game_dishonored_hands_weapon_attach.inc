@@ -648,4 +648,4 @@ static char g_waNearestName[2][64] = {};
 // (which does the writing, beside the grip save) and bolt_model_ray.cpp (which does
 // the measuring) are compiled into the unity build in that order.
 static volatile LONG g_brSaveReq = 0;
-static float g_brSaveOrigin[2][3] = {}, g_brSaveDir[2][3] = {};
+static float g_brSaveOrigin[4][3] = {}, g_brSaveDir[4][3] = {};   // who*2 + hand (who 1 = Daud)

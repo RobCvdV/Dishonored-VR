@@ -86,7 +86,7 @@ void configure(const Config& cfg, const char* origin) {
     for (float* o : { &g_config.otherXDeg, &g_config.otherYDeg })
         *o = std::isfinite(*o) ? (*o < -90 ? -90 : *o > 90 ? 90 : *o) : 0;
     for (float* o : { &g_config.xbowXDeg[0], &g_config.xbowYDeg[0], &g_config.xbowXDeg[1], &g_config.xbowYDeg[1] })
-        *o = std::isfinite(*o) ? (*o < -45 ? -45 : *o > 45 ? 45 : *o) : 0;
+        *o = std::isfinite(*o) ? (*o < -90 ? -90 : *o > 90 ? 90 : *o) : 0;
     g_modelRequested.store(cfg.modelRay);
     g_ray = Ray{};
     { std::lock_guard<std::mutex> lock(g_fireMutex); g_fireFrame = {}; }
@@ -314,7 +314,7 @@ void tick(bool gameplay, bool projectionWanted) {
                 // The crossbow's own offset, per character. The bolt is launched at the
                 // dot, so turning the ray here moves both.
                 if (xbow && (xbX != 0 || xbY != 0)) {
-                    turn_offset(g_ray.dirXr, g_ray.offRightXr, g_ray.offUpXr, xbX, xbY);
+                    turn_offset_yx(g_ray.dirXr, g_ray.offRightXr, g_ray.offUpXr, xbX, xbY);
                     xbowUsed = 1 + who;
                 }
             }
@@ -581,15 +581,18 @@ bool draw_reticle_ui() {
         const int who = dvr::hands::player_is_daud() ? 1 : 0;
         ImGui::SeparatorText("Crossbow aim offset (dot and bolt move together)");
         ImGui::TextDisabled("Playing as %s now. Each character keeps its own offset.", who ? "Daud" : "Corvo");
+        if (who) ImGui::TextDisabled(dvr::hands::model_ray_is_daud_own(0) || dvr::hands::model_ray_is_daud_own(1)
+                                     ? "Daud's wristbow line is measured from his own bolt."
+                                     : "Daud's wristbow line is not measured yet (using Corvo's): load a regular bolt.");
         static const char* kWho[2] = { "Corvo", "Daud" };
         for (int c = 0; c < 2; ++c) {
             ImGui::PushID(c);
             char lx[64], ly[64];
             _snprintf(lx, sizeof(lx), "%s crossbow X (deg)%s", kWho[c], c == who ? "  <- now" : "");
             _snprintf(ly, sizeof(ly), "%s crossbow Y (deg)", kWho[c]);
-            changed |= dvr::ovl::slider_float(lx, &cfg.xbowXDeg[c], -45.0f, 45.0f, "%+.1f");
+            changed |= dvr::ovl::slider_float(lx, &cfg.xbowXDeg[c], -90.0f, 90.0f, "%+.1f");
             ov::tip("Positive moves the dot and the bolt to the right of where the crossbow points.");
-            changed |= dvr::ovl::slider_float(ly, &cfg.xbowYDeg[c], -45.0f, 45.0f, "%+.1f");
+            changed |= dvr::ovl::slider_float(ly, &cfg.xbowYDeg[c], -90.0f, 90.0f, "%+.1f");
             ov::tip("Positive moves the dot and the bolt up.");
             char lr[48]; _snprintf(lr, sizeof(lr), "Centre %s crossbow", kWho[c]);
             if (dvr::ovl::button(lr)) { cfg.xbowXDeg[c] = cfg.xbowYDeg[c] = 0; changed = true; }

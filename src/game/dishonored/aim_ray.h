@@ -53,7 +53,9 @@ ModelRaySnapshot model_ray_snapshot(int hand);
 // is rebuilt from the CURRENT trim every time it is used. It does NOT survive a grip
 // recalibration, which redefines the frame itself, so the grip it was measured
 // against is stored with it and a mismatch discards it.
-void preload_model_ray(int hand, const float* originPalm, const float* dirPalm);
+void preload_model_ray(int hand, const float* originPalm, const float* dirPalm, int who = 0);   // who 0 Corvo, 1 Daud
+// Playing as Daud AND his own wristbow axis is measured (not borrowed from Corvo's).
+bool model_ray_is_daud_own(int hand);
 void forget_model_ray(const char* why);
 // VR-189: what the aiming hand holds. 0 = unknown, 1 = a pistol or a crossbow (any
 // ammunition, any upgrade, the DLC crossbow), 2 = anything else. Present lane.
@@ -164,6 +166,22 @@ inline void turn_offset(float v[3], const float right[3], const float up[3], flo
     };
     turn(up, -xDeg);
     turn(right, yDeg);
+}
+// The crossbow's offset: Y first, then X about the up axis TILTED BY THAT Y, so X
+// moves the dot straight sideways however far Y has tilted it. turn_offset turns X
+// first about the controller's own up; with a large Y that up no longer stands across
+// the aim, and X slid the dot diagonally (2026-11-17, the tester: "skewed").
+inline void turn_offset_yx(float v[3], const float right[3], const float up[3], float xDeg, float yDeg) {
+    auto turn = [](float* w, const float* k, float deg) {
+        const float a = deg * 0.0174532925f, c = std::cos(a), s = std::sin(a);
+        const float kv = k[0]*w[0] + k[1]*w[1] + k[2]*w[2];
+        const float x[3] = { k[1]*w[2] - k[2]*w[1], k[2]*w[0] - k[0]*w[2], k[0]*w[1] - k[1]*w[0] };
+        for (int i = 0; i < 3; ++i) w[i] = w[i]*c + x[i]*s + k[i]*kv*(1 - c);
+    };
+    float u[3] = { up[0], up[1], up[2] };
+    turn(v, right, yDeg);
+    turn(u, right, yDeg);
+    turn(v, u, -xDeg);
 }
 
 struct Config { bool dot = false, laser = false; int hand = 0; float distanceM = 8, sizeDeg = 0.69f;   // run490: the tester's size

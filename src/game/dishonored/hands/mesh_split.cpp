@@ -5034,31 +5034,33 @@ static void MpCalibTick(void)
     // through a frame that no longer exists.
     {
         const LONG ms = InterlockedExchange(&g_brSaveReq, 0);
-        for (int h = 0; h < 2 && ms; h++) {
-            if (!(ms & (1 << h))) continue;
-            const char* sfx = h ? "R" : "L";
+        for (int s = 0; s < 4 && ms; s++) {
+            if (!(ms & (1 << s))) continue;
+            const int h = s & 1;
+            static const char* const kSfx[4] = { "L", "R", "DaudL", "DaudR" };   // Daud: the DLC wristbow
+            const char* sfx = kSfx[s];
             static const char* const ax[3] = { "X", "Y", "Z" };
             char key[40], v[64];
             for (int a2 = 0; a2 < 3; a2++) {
                 _snprintf(key, sizeof(key), "ModelAxis%sO%s", sfx, ax[a2]);
-                _snprintf(v, sizeof(v), "%.6f", (double)g_brSaveOrigin[h][a2]);
+                _snprintf(v, sizeof(v), "%.6f", (double)g_brSaveOrigin[s][a2]);
                 ConfigWriteKey("Hands", key, v, "the model axis measurement");
                 _snprintf(key, sizeof(key), "ModelAxis%sD%s", sfx, ax[a2]);
-                _snprintf(v, sizeof(v), "%.6f", (double)g_brSaveDir[h][a2]);
+                _snprintf(v, sizeof(v), "%.6f", (double)g_brSaveDir[s][a2]);
                 ConfigWriteKey("Hands", key, v, "the model axis measurement");
                 // The grip defines the palm frame the ray is expressed in.
                 _snprintf(key, sizeof(key), "ModelAxis%sG%s", sfx, ax[a2]);
                 _snprintf(v, sizeof(v), "%.4f", (double)g_mpGripDeg[h][a2]);
                 ConfigWriteKey("Hands", key, v, "the model axis measurement");
             }
-            Log("modelray: SAVED the %s hand's axis - origin (%.4f %.4f %.4f) m, "
+            Log("modelray: SAVED %s's %s hand axis - origin (%.4f %.4f %.4f) m, "
                 "direction (%.4f %.4f %.4f), measured against grip "
                 "(%.2f %.2f %.2f). A future launch that never equips the crossbow "
                 "restores this instead of showing no guide.",
-                h ? "right" : "left",
-                (double)g_brSaveOrigin[h][0], (double)g_brSaveOrigin[h][1],
-                (double)g_brSaveOrigin[h][2], (double)g_brSaveDir[h][0],
-                (double)g_brSaveDir[h][1], (double)g_brSaveDir[h][2],
+                s >= 2 ? "Daud" : "Corvo", h ? "right" : "left",
+                (double)g_brSaveOrigin[s][0], (double)g_brSaveOrigin[s][1],
+                (double)g_brSaveOrigin[s][2], (double)g_brSaveDir[s][0],
+                (double)g_brSaveDir[s][1], (double)g_brSaveDir[s][2],
                 (double)g_mpGripDeg[h][0], (double)g_mpGripDeg[h][1],
                 (double)g_mpGripDeg[h][2]);
         }

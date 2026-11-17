@@ -1,13 +1,28 @@
 // Included by weapon_attach. Measurement only: never alters a draw or game object.
 #include "game/dishonored/hands/bolt_axis.h"
 static SRWLOCK g_brLock=SRWLOCK_INIT;
-static dvr::hands::ModelRaySnapshot g_brRay[2];
+// PER CHARACTER. Index = who*2 + hand, who 0 = Corvo, 1 = Daud. Daud's wristbow
+// sits on his forearm, not in his palm like Corvo's crossbow, so Corvo's measured
+// barrel line aimed Daud's bolts far off (2026-11-17: the tester needed a -13/-45
+// degree offset to land them). Daud gets his own axis, measured from his own
+// loaded bolt; until it exists he borrows Corvo's, which is what he had before.
+static dvr::hands::ModelRaySnapshot g_brRay[4];
+static inline int BrWho() { return InterlockedCompareExchange(&g_playerDaud,0,0) ? 1 : 0; }
 namespace dvr::hands {
 ModelRaySnapshot model_ray_snapshot(int hand) {
     ModelRaySnapshot r;
     if(hand<0||hand>1)return r;
-    AcquireSRWLockShared(&g_brLock);r=g_brRay[hand];ReleaseSRWLockShared(&g_brLock);
+    const int who=BrWho();
+    AcquireSRWLockShared(&g_brLock);
+    r=g_brRay[who*2+hand];
+    if(who&&!r.ok)r=g_brRay[hand];
+    ReleaseSRWLockShared(&g_brLock);
     return r;
+}
+bool model_ray_is_daud_own(int hand) {
+    if(hand<0||hand>1||!BrWho())return false;
+    AcquireSRWLockShared(&g_brLock);const bool ok=g_brRay[2+hand].ok;ReleaseSRWLockShared(&g_brLock);
+    return ok;
 }
 }
 struct BrGeometry {
@@ -69,28 +84,28 @@ struct BrGeometry {
     float palmOrigin[3]={},palmDir[3]={};
     bool haveRay=false;
 };
-static BrGeometry g_brGeom[2];
+static BrGeometry g_brGeom[4];   // who*2 + hand, as g_brRay
 
 namespace dvr::hands {
-void preload_model_ray(int hand,const float* originPalm,const float* dirPalm)
+void preload_model_ray(int hand,const float* originPalm,const float* dirPalm,int who)
 {
-    if(hand<0||hand>1||!originPalm||!dirPalm)return;
+    if(hand<0||hand>1||who<0||who>1||!originPalm||!dirPalm)return;
     float r2=0,n2=0;
     for(int i=0;i<3;++i){r2+=originPalm[i]*originPalm[i];n2+=dirPalm[i]*dirPalm[i];}
     // The same bounds a fresh measurement must pass, so a hand-edited or corrupt
     // record cannot install a ray that a live measurement would have refused.
     if(!(sqrtf(r2)<0.8f)||!(n2>0.9f&&n2<1.1f))return;
-    auto& g=g_brGeom[hand];
+    auto& g=g_brGeom[who*2+hand];
     for(int i=0;i<3;++i){g.palmOrigin[i]=originPalm[i];g.palmDir[i]=dirPalm[i]/sqrtf(n2);}
     g.haveRay=true;
     ModelRaySnapshot out;out.ok=true;out.latched=true;out.sampleMs=GetTickCount64();
     for(int i=0;i<3;++i){out.originPalm[i]=g.palmOrigin[i];out.dirPalm[i]=g.palmDir[i];}
-    AcquireSRWLockExclusive(&g_brLock);g_brRay[hand]=out;ReleaseSRWLockExclusive(&g_brLock);
+    AcquireSRWLockExclusive(&g_brLock);g_brRay[who*2+hand]=out;ReleaseSRWLockExclusive(&g_brLock);
 }
 void forget_model_ray(const char* why)
 {
     AcquireSRWLockExclusive(&g_brLock);
-    for(int h=0;h<2;++h){g_brGeom[h]={};g_brRay[h]=ModelRaySnapshot();}
+    for(int h=0;h<4;++h){g_brGeom[h]={};g_brRay[h]=ModelRaySnapshot();}
     ReleaseSRWLockExclusive(&g_brLock);
     Log("modelray: the stored axis is discarded - %s. It will be measured again from "
         "the crossbow's ordinary bolt.",why?why:"requested");
@@ -107,10 +122,21 @@ void forget_model_ray(const char* why)
 // exactly as the crossbow has `bolt_01` on pArrowMesh_HighRes. Only the regular
 // bolt was accepted before, which is why the pistol and the poison bolt had no
 // laser and fired to head aim - the fallback was correct, the gate was not.
+// The regular bolt, the only one allowed to define an axis: Corvo's bolt_01 and
+// Daud's DLC06_Wrist_bolt_01 (the story DLCs' wristbow).
+static bool BrIsRegularBolt(const char* a)
+{
+    return a && (!_stricmp(a, "bolt_01") || !_stricmp(a, "DLC06_Wrist_bolt_01"));
+}
+static bool BrIsWristBolt(const char* a)
+{
+    return a && (strstr(a, "Wrist_bolt") || strstr(a, "Wrist_Bolt"));
+}
 static bool BrIsLoadedProjectile(const char* a)
 {
     if (!a || !*a) return false;
     if (!_stricmp(a, "bolt_01")) return true;
+    if (BrIsWristBolt(a)) return true;                  // Daud's DLC06_Wrist_bolt_*
     if (!_strnicmp(a, "Bolt", 4)) return true;          // Bolt_Flare and the variants
     if (strstr(a, "bullet") || strstr(a, "Bullet")) return true;   // Gun_bullet_regular
     return false;
@@ -131,9 +157,10 @@ static bool BrIsLoadedProjectile(const char* a)
 static bool BrProjectileMatchesWeapon(const char* proj,const char* weapon)
 {
     if(!proj||!*proj||!weapon||!*weapon)return false;
-    const bool projBolt  = !_stricmp(proj,"bolt_01")||!_strnicmp(proj,"Bolt",4);
+    const bool projBolt  = !_stricmp(proj,"bolt_01")||!_strnicmp(proj,"Bolt",4)||BrIsWristBolt(proj);
     const bool projBullet= strstr(proj,"bullet")||strstr(proj,"Bullet");
-    const bool wpnXbow   = strstr(weapon,"crossbow")||strstr(weapon,"Crossbow");
+    const bool wpnXbow   = strstr(weapon,"crossbow")||strstr(weapon,"Crossbow")||
+                           strstr(weapon,"WristBow")||strstr(weapon,"Wristbow");
     const bool wpnGun    = strstr(weapon,"Gun")||strstr(weapon,"gun")||strstr(weapon,"Elite");
     if(projBolt)  return wpnXbow;
     if(projBullet)return wpnGun;
@@ -274,8 +301,9 @@ static void BrMeasure(IDirect3DDevice9* dev,WaMesh* w,const float* palette,UINT 
     // and target identity still distinguish the hand's actual color view.
     if(!sameTarget||vp.X!=wc->viewport.X||vp.Y!=wc->viewport.Y||
        vp.Width!=wc->viewport.Width||vp.Height!=wc->viewport.Height)return;
-    static uint32_t measured[2]={~0u,~0u};
-    auto& g=g_brGeom[w->hand];const uint64_t now=GetTickCount64();
+    static uint32_t measured[4]={~0u,~0u,~0u,~0u};
+    const int who=BrWho(),slot=who*2+w->hand;
+    auto& g=g_brGeom[slot];const uint64_t now=GetTickCount64();
 
     // ONE AXIS, MEASURED ONCE, USED BY EVERY WEAPON.
     //
@@ -304,10 +332,10 @@ static void BrMeasure(IDirect3DDevice9* dev,WaMesh* w,const float* palette,UINT 
     if(g.haveRay){
         dvr::hands::ModelRaySnapshot out;out.ok=true;out.latched=true;out.sampleMs=now;
         for(int i=0;i<3;++i){out.originPalm[i]=g.palmOrigin[i];out.dirPalm[i]=g.palmDir[i];}
-        AcquireSRWLockExclusive(&g_brLock);g_brRay[w->hand]=out;ReleaseSRWLockExclusive(&g_brLock);
+        AcquireSRWLockExclusive(&g_brLock);g_brRay[slot]=out;ReleaseSRWLockExclusive(&g_brLock);
         return;
     }
-    if(measured[w->hand]==wc->present)return;
+    if(measured[slot]==wc->present)return;
 
     // Nothing latched yet. Only the regular bolt may supply it, and only while the
     // crossbow is the equipped weapon - the sign is resolved against the equipped
@@ -315,7 +343,7 @@ static void BrMeasure(IDirect3DDevice9* dev,WaMesh* w,const float* palette,UINT 
     // mirrored axis.
     const char* weapon=BrWeaponFor(wc,w->hand);
     if(weapon[0]&&!g.weapon[0]) strncpy(g.weapon,weapon,sizeof(g.weapon)-1);
-    if(_stricmp(w->asset,"bolt_01")){
+    if(!BrIsRegularBolt(w->asset)){
         DVR_LOG_EVERY_MS(DVR_CAT,::dvr::log::Level::Info,10000,
             "modelray: waiting for the regular bolt to measure the shared axis; '%s' "
             "is not it. One axis serves every weapon, so only the clearest geometry "
@@ -408,7 +436,7 @@ static void BrMeasure(IDirect3DDevice9* dev,WaMesh* w,const float* palette,UINT 
             return;
         }
     }
-    measured[w->hand]=wc->present;
+    measured[slot]=wc->present;
     // CONFIRM ACROSS FRAMES. A seated bolt reproduces the same palm-frame ray; one
     // being reloaded does not, so consecutive candidates disagree and none is
     // adopted until the animation has finished and the bolt is at rest.
@@ -445,9 +473,9 @@ static void BrMeasure(IDirect3DDevice9* dev,WaMesh* w,const float* palette,UINT 
     g.haveRay=true;
     // Ask the script lane to write it down. A session that never equips the crossbow
     // cannot measure one, so the record is what gives it a guide at all.
-    for(int i=0;i<3;++i){g_brSaveOrigin[w->hand][i]=out.originPalm[i];
-                         g_brSaveDir[w->hand][i]=out.dirPalm[i];}
-    InterlockedOr(&g_brSaveReq,(LONG)(1<<w->hand));
+    for(int i=0;i<3;++i){g_brSaveOrigin[slot][i]=out.originPalm[i];
+                         g_brSaveDir[slot][i]=out.dirPalm[i];}
+    InterlockedOr(&g_brSaveReq,(LONG)(1<<slot));
     Log("modelray: '%s' axis LATCHED from weapon '%s' - it is now the shared ray for "
         "EVERY weapon and every ammunition for the rest of the session, including the "
         "pistol. Nothing discards it - not a weapon switch, not a reload - so it "
@@ -455,5 +483,7 @@ static void BrMeasure(IDirect3DDevice9* dev,WaMesh* w,const float* palette,UINT 
         "it is stored in the palm frame. Confirmed over 5 agreeing frames, so it was "
         "measured from a seated bolt rather than one mid-reload.",
         w->asset,g.weapon[0]?g.weapon:"?");
-    AcquireSRWLockExclusive(&g_brLock);g_brRay[w->hand]=out;ReleaseSRWLockExclusive(&g_brLock);
+    Log("modelray: that axis is %s's - each character keeps their own (Daud's wristbow "
+        "sits on the forearm, Corvo's crossbow in the hand)",who?"DAUD":"Corvo");
+    AcquireSRWLockExclusive(&g_brLock);g_brRay[slot]=out;ReleaseSRWLockExclusive(&g_brLock);
 }

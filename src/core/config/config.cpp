@@ -3597,8 +3597,10 @@ static void LoadConfig()
     // current trim every time the ray is used, which is why tuning carries it.
     {
         static const char* const ax[3] = { "X", "Y", "Z" };
-        for (int h = 0; h < 2; h++) {
-            const char* sfx = h ? "R" : "L";
+        for (int s = 0; s < 4; s++) {
+            const int h = s & 1, who = s >> 1;   // who 1 = Daud's wristbow (the story DLCs)
+            static const char* const kSfx[4] = { "L", "R", "DaudL", "DaudR" };
+            const char* sfx = kSfx[s];
             float o[3], d[3], gsaved[3];
             bool have = true;
             for (int a2 = 0; a2 < 3 && have; a2++) {
@@ -3629,13 +3631,13 @@ static void LoadConfig()
                     (double)gripDrift);
                 continue;
             }
-            dvr::hands::preload_model_ray(h, o, d);
-            Log("config: the %s hand's model axis RESTORED - origin (%.4f %.4f %.4f) m, "
+            dvr::hands::preload_model_ray(h, o, d, who);
+            Log("config: %s's %s hand model axis RESTORED - origin (%.4f %.4f %.4f) m, "
                 "direction (%.4f %.4f %.4f). A session that never equips the crossbow "
                 "now has a guide from the first frame instead of none. It is bounded on "
                 "load exactly as a live measurement is, so an edited record cannot "
                 "install a ray a measurement would have refused.",
-                h ? "right" : "left", (double)o[0], (double)o[1], (double)o[2],
+                who ? "Daud" : "Corvo", h ? "right" : "left", (double)o[0], (double)o[1], (double)o[2],
                 (double)d[0], (double)d[1], (double)d[2]);
         }
     }
