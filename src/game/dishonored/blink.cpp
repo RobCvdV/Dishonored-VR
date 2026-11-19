@@ -563,52 +563,84 @@ extern "C" void __cdecl BlinkAimHook(void* self, uint8_t* framePtr)
 // chain reaches the player pawn, or failing a readable chain, the one the
 // engine hands the head's own view vector (an NPC's is aimed at its target).
 // Either proof re-latches onto the caller.
-static bool BlinkOwnedByPlayer(uint8_t* o)
+// 2026-11-17, Brigmore as Daud: the first version of this adopted nothing - 211
+// `blinkdir: N calls (0 ours)` lines, no RE-LATCHED. Neither proof held and the
+// log could not say why. So: a wider ownership test (any Outer that IS a player
+// pawn or controller, not only the latched pointer, since the DLCs can hold more
+// than one DisDLC0xPlayerPawn), a view test on the script's own view yaw (the
+// engine aim's pitch is capped - its Z pins at 500/600 - so only the heading is
+// compared), and one log line per refused object naming what was seen.
+static bool BlinkOwnedByPlayer(uint8_t* o, char* why, size_t whyLen)
 {
-    if (!g_pePawn) return false;
     uint8_t* cur = o;
-    for (int lvl = 0; lvl < 4; lvl++) {
-        if (!RangeReadable(cur + kOuterOff, 4)) return false;
+    size_t at = 0;
+    for (int lvl = 0; lvl < 6; lvl++) {
+        if (!RangeReadable(cur + kOuterOff, 4)) break;
         uint8_t* out = *(uint8_t**)(cur + kOuterOff);
-        if (!out || ((uintptr_t)out & 3)) return false;
-        if (out == g_pePawn) return true;
+        if (!out || ((uintptr_t)out & 3) || !RangeReadable(out, kClassOff + 4)) break;
+        const char* oc = ObjClassName(out);
+        if (why && at < whyLen)
+            at += _snprintf(why + at, whyLen - at, "%s%s", lvl ? " < " : "", oc ? oc : "?");
+        if (g_pePawn && out == g_pePawn) return true;
+        if (oc && (strstr(oc, "PlayerPawn") || strstr(oc, "PlayerController")) &&
+            !strstr(oc, "NPC") && !strstr(oc, "Proxy") && !strstr(oc, "Tweaks"))
+            return true;
         cur = out;
     }
+    if (why && whyLen) why[whyLen - 1] = 0;
     return false;
 }
 
-static bool BlinkAimsAlongView(const float* eng)
+static float BlinkYawOffView(const float* eng)
 {
-    if (!CamStillValid() || !RangeReadable(g_camObj + kCamFwd, 12)) return false;
-    const float* f = (const float*)(g_camObj + kCamFwd);
-    float a[3] = { eng[0], eng[1], eng[2] }, b[3] = { f[0], f[1], f[2] };
-    const float nb = sqrtf(b[0]*b[0] + b[1]*b[1] + b[2]*b[2]);
-    if (!(nb > 0.9f && nb < 1.1f)) return false;             // not a basis row
-    if (!dvr::fireaim::normalize(a) || !dvr::fireaim::normalize(b)) return false;
-    return dvr::fireaim::dot(a, b) > 0.9945f;                 // within ~6 degrees
+    const float h = sqrtf(eng[0]*eng[0] + eng[1]*eng[1]);
+    if (!(h > 100.0f)) return -1.0f;                       // nearly vertical: no heading
+    float d = atan2f(eng[1], eng[0]) - g_viewYawRad;
+    while (d >  3.14159265f) d -= 6.28318531f;
+    while (d < -3.14159265f) d += 6.28318531f;
+    return fabsf(d) * 57.2957795f;
 }
 
 static bool BlinkAdoptCaller(uint8_t* o, const float* eng)
 {
     static uint8_t* refused = NULL;                           // one verdict per object
+    static uint8_t* told[8] = {};
     if (o == refused) return false;
     if (!RangeReadable(o, kClassOff + 4)) return false;
     const char* cn = ObjClassName(o);
-    if (!cn || !strstr(cn, "ActivePowerComponent_Blink")) return false;
-    const bool owned = BlinkOwnedByPlayer(o);
-    const bool view  = !owned && BlinkAimsAlongView(eng);
-    if (!owned && !view) return false;     // not refused for good: the view test may pass next call
+    char chain[192] = "";
+    const bool blinkCls = cn && strstr(cn, "Blink");
+    const bool owned = blinkCls && BlinkOwnedByPlayer(o, chain, sizeof(chain));
+    const float yawOff = BlinkYawOffView(eng);
+    const bool view  = blinkCls && !owned && yawOff >= 0.0f && yawOff < 8.0f;
+    if (!owned && !view) {
+        bool seen = false; int freeSlot = -1;
+        for (int i = 0; i < 8; i++) { if (told[i] == o) seen = true; if (!told[i] && freeSlot < 0) freeSlot = i; }
+        if (!seen && freeSlot >= 0) {
+            told[freeSlot] = o;
+            if (!chain[0]) BlinkOwnedByPlayer(o, chain, sizeof(chain));
+            Log("blink: NOT adopting the caller @ %p class '%s' (latched %p, pawn %p) - Outer "
+                "chain [%s], engine aim heading %.1f deg off the view yaw (adopt under 8; "
+                "-1 = vertical). This is the line to read when Blink stays head-aimed.",
+                (void*)o, cn ? cn : "?", (void*)g_blkObj, (void*)g_pePawn, chain, yawOff);
+        }
+        return false;     // not refused for good: the view test may pass next call
+    }
     void**   objs = *(void***)kGObjHdr;
     uint32_t num  = *(uint32_t*)(kGObjHdr + 4);
     uint32_t idx  = 0;
     if (objs && !((uintptr_t)objs & 3) && num < 4000000)
         for (uint32_t i = 1; i < num; i++) if ((uint8_t*)objs[i] == o) { idx = i; break; }
-    if (!idx) { refused = o; return false; }
-    Log("blink: RE-LATCHED onto the Blink the player is casting @ %p (GObjects[%u], %s) - the "
-        "sweep had latched %p, another character's Blink (the DLC Whalers blink too)",
-        (void*)o, idx, owned ? "its Outer chain reaches the player pawn"
-                             : "the engine handed it the head's own view vector",
-        (void*)g_blkObj);
+    if (!idx) {
+        refused = o;
+        Log("blink: caller @ %p is not in GObjects - cannot latch it", (void*)o);
+        return false;
+    }
+    Log("blink: RE-LATCHED onto the Blink the player is casting @ %p class '%s' (GObjects[%u], %s; "
+        "Outer chain [%s]) - the sweep had latched %p, another character's Blink",
+        (void*)o, cn ? cn : "?", idx, owned ? "owned by the player"
+                                            : "the engine handed it the view's heading",
+        chain, (void*)g_blkObj);
     g_blkObj = o; g_blkIdx = idx; g_blkCls = *(void**)(o + kClassOff);
     g_blkPawnAt = g_pePawn;
     return true;
