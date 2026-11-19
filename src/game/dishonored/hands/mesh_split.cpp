@@ -5359,6 +5359,32 @@ static void MpTrimPanel()
         Log("ms/palette/adjust: F10 copied the left trim into the powers trim");
     }
     if (e == 2) ov::tip("Copies the normal left-hand position into the powers position.");
+    // 2026-11-19: no way back after tuning. Restore THIS position (left, right or
+    // powers) to the shipped default ini values, behind a confirm.
+    {
+        static const float kDefT[3][3] = { { 0.0257f, 0.0124f, 0.0478f },     // left
+                                           { 0.0356f, 0.0181f, 0.0145f },     // right
+                                           { 0.0267f, 0.0120f, 0.0505f } };   // left, powers
+        static const float kDefR[3][3] = { { 5.55f, 7.52f, -1.20f },
+                                           { -36.09f, 72.42f, 17.27f },
+                                           { 9.28f, -11.20f, -8.36f } };
+        char rl[64]; _snprintf(rl, sizeof(rl), "Reset %s position to default##mptrimreset", kWhich[e]);
+        if (dvr::ovl::button(rl)) ImGui::OpenPopup("Reset hand position?##mptrim");
+        ov::tip("Puts only this hand position back to the shipped default. The other positions are kept.");
+        if (ImGui::BeginPopupModal("Reset hand position?##mptrim", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::Text("Reset the %s position to the shipped default?", kWhich[e]);
+            if (dvr::ovl::button("Reset")) {
+                for (int a = 0; a < 3; ++a) { T[a] = kDefT[e][a]; R[a] = kDefR[e][a]; }
+                MpTrimSave(pre, T, R, "F10 Hands reset");
+                MpPublishHandCal(hand);
+                Log("ms/palette/adjust: F10 reset the %s trim to the shipped default", kWhich[e]);
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (dvr::ovl::button("Cancel")) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+    }
     if (ov::show(ov::Advanced)) {
         bool pt = g_mpPowTrimOn;
         if (dvr::ovl::checkbox("Separate left-hand position for powers", &pt)) {
