@@ -147,6 +147,9 @@ static volatile LONG g_rflPrimaryKind = 0;
 static volatile LONG g_rflSlotGun[3] = { 0, 0, 0 };
 // Per equip slot: 1 when the gun above is the crossbow (Corvo's or Daud's), 0 otherwise.
 static volatile LONG g_rflSlotXbow[3] = { 0, 0, 0 };
+// Per equip slot: what it holds, for the per-item aim offsets (dvr::aim::ItemCat:
+// -1 unknown, 0 pistol, 1 grenade, 2 gadget, 3 heart, 4 power, 5 empty hand, 6 crossbow).
+static volatile LONG g_rflSlotCat[3] = { -1, -1, -1 };
 static volatile LONG g_rflPrimaryKindTick = 0;
 // The LEFT hand, published with the right (same read, same g_rflPrimaryKindTick): 0 nothing
 // equipped, 1 a power (m_EquipUsageInfo[Secondary], the powers are not socketed), 2 another

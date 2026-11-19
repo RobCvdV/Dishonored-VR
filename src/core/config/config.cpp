@@ -2430,6 +2430,12 @@ static void LoadConfig()
         crosshair.xbowYDeg[0] = IniFloat(ini, "Crosshair", "CrossbowY", 0.0f);
         crosshair.xbowXDeg[1] = IniFloat(ini, "Crosshair", "CrossbowDaudX", 0.0f);
         crosshair.xbowYDeg[1] = IniFloat(ini, "Crosshair", "CrossbowDaudY", 0.0f);
+        for (int w = 0; w < 2; ++w) for (int c = 0; c < dvr::aim::kItemCats; ++c) {   // per item, per character
+            char k[48]; const char* wn = w ? "Daud" : "Corvo"; const char* cn = dvr::aim::item_cat_key(c);
+            _snprintf(k, sizeof(k), "Aim%s%sOn", cn, wn); crosshair.itemOwn[w][c] = IniFloat(ini, "Crosshair", k, 0.0f) != 0.0f;
+            _snprintf(k, sizeof(k), "Aim%s%sX", cn, wn);  crosshair.itemXDeg[w][c] = IniFloat(ini, "Crosshair", k, 0.0f);
+            _snprintf(k, sizeof(k), "Aim%s%sY", cn, wn);  crosshair.itemYDeg[w][c] = IniFloat(ini, "Crosshair", k, 0.0f);
+        }
         dvr::aim::configure(crosshair, ini);
         if (GetPrivateProfileIntA("Crosshair", "HideGame", 0, ini))
             Log("crosshair: HideGame is reserved and unsupported; native reticle remains visible");
@@ -4757,6 +4763,12 @@ static void OverlaySaveDefaults()
         _snprintf(v, 64, "%.2f", crosshair.xbowYDeg[0]); WritePrivateProfileStringA("Crosshair", "CrossbowY", v, ini);
         _snprintf(v, 64, "%.2f", crosshair.xbowXDeg[1]); WritePrivateProfileStringA("Crosshair", "CrossbowDaudX", v, ini);
         _snprintf(v, 64, "%.2f", crosshair.xbowYDeg[1]); WritePrivateProfileStringA("Crosshair", "CrossbowDaudY", v, ini);
+        for (int w = 0; w < 2; ++w) for (int c = 0; c < dvr::aim::kItemCats; ++c) {
+            char k[48]; const char* wn = w ? "Daud" : "Corvo"; const char* cn = dvr::aim::item_cat_key(c);
+            _snprintf(k, sizeof(k), "Aim%s%sOn", cn, wn); WritePrivateProfileStringA("Crosshair", k, crosshair.itemOwn[w][c] ? "1" : "0", ini);
+            _snprintf(k, sizeof(k), "Aim%s%sX", cn, wn); _snprintf(v, 64, "%.2f", crosshair.itemXDeg[w][c]); WritePrivateProfileStringA("Crosshair", k, v, ini);
+            _snprintf(k, sizeof(k), "Aim%s%sY", cn, wn); _snprintf(v, 64, "%.2f", crosshair.itemYDeg[w][c]); WritePrivateProfileStringA("Crosshair", k, v, ini);
+        }
     }
     WritePrivateProfileStringA("Stereo", "Armed", dvr::stereo::armed() ? "1" : "0", ini);
     { char hv[16]; _snprintf(hv, sizeof(hv), "%d", dvr::stereo::hold_untagged());

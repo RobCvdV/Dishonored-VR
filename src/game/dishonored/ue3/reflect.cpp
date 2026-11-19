@@ -457,6 +457,20 @@ static void RflStateTick(void)
         if (char* sp = strchr(cls, ' ')) *sp = 0;            // the class, not the object name
         const LONG gun = (strstr(cls, "WepCrossbow") || strstr(cls, "WepPistol")) ? 1 : 2;
         InterlockedExchange(&g_rflSlotXbow[u], strstr(cls, "WepCrossbow") ? 1 : 0);
+        {   // per-item aim offsets: the class decides, so every ammo and upgrade counts
+            LONG cat = 5;                                                    // empty hand
+            if (u == 2 && powerHeld == 1) cat = 4;                           // a power
+            else if (strstr(cls, "WepCrossbow")) cat = 6;
+            else if (strstr(cls, "WepPistol")) cat = 0;
+            else if (strstr(cls, "Grenade") || strstr(cls, "Smoke")) cat = 1;
+            else if (strstr(cls, "Heart")) cat = 3;
+            else if (cls[0]) cat = 2;                                        // gadgets and the rest
+            static const char* const kCat[7] = { "pistol", "grenade", "gadget", "heart",
+                                                 "power", "empty hand", "crossbow" };
+            if (InterlockedExchange(&g_rflSlotCat[u], cat) != cat)
+                Log("crosshair: equip slot %d -> per-item aim category '%s' (class '%s')",
+                    u, kCat[cat], cls[0] ? cls : "nothing");
+        }
         if (InterlockedExchange(&g_rflSlotGun[u], gun) != gun)
             Log("crosshair: equip slot %d holds '%s' -> %s for the other-items reticle offset", u,
                 cls[0] ? cls : "nothing", gun == 1 ? "a GUN (its aim is kept)" : "another item (offset applies)");

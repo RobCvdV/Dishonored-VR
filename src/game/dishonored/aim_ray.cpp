@@ -87,6 +87,9 @@ void configure(const Config& cfg, const char* origin) {
         *o = std::isfinite(*o) ? (*o < -90 ? -90 : *o > 90 ? 90 : *o) : 0;
     for (float* o : { &g_config.xbowXDeg[0], &g_config.xbowYDeg[0], &g_config.xbowXDeg[1], &g_config.xbowYDeg[1] })
         *o = std::isfinite(*o) ? (*o < -90 ? -90 : *o > 90 ? 90 : *o) : 0;
+    for (int w = 0; w < 2; ++w) for (int c = 0; c < kItemCats; ++c)
+        for (float* o : { &g_config.itemXDeg[w][c], &g_config.itemYDeg[w][c] })
+            *o = std::isfinite(*o) ? (*o < -90 ? -90 : *o > 90 ? 90 : *o) : 0;
     g_modelRequested.store(cfg.modelRay);
     g_ray = Ray{};
     { std::lock_guard<std::mutex> lock(g_fireMutex); g_fireFrame = {}; }
@@ -294,6 +297,8 @@ void tick(bool gameplay, bool projectionWanted) {
         const bool xbow = kind == 1 && dvr::hands::aim_item_is_crossbow(hand);
         const float xbX = g_config.xbowXDeg[who], xbY = g_config.xbowYDeg[who];
         int xbowUsed = 0;
+        const int cat = dvr::hands::aim_item_category(hand);
+        const bool own = cat >= 0 && cat < kItemCats && g_config.itemOwn[who][cat];
         const bool want = g_config.otherXDeg != 0 || g_config.otherYDeg != 0;
         bool used = false;
         g_ray.baseOk = false;
@@ -307,7 +312,12 @@ void tick(bool gameplay, bool projectionWanted) {
                 dvr::xrmath::quat_rotate(q[0], q[1], q[2], q[3], ay, g_ray.offUpXr);
                 for (int i = 0; i < 3; ++i) g_ray.baseDirXr[i] = g_ray.dirXr[i];
                 g_ray.baseOk = true;   // published whether or not the offset applies (the carry hold uses it)
-                if (want && kind == 2) {
+                if (own) {
+                    // This item's own offset, for this character, instead of the
+                    // other-items one. Y then X, so X stays sideways (the crossbow's rule).
+                    turn_offset_yx(g_ray.dirXr, g_ray.offRightXr, g_ray.offUpXr,
+                                   g_config.itemXDeg[who][cat], g_config.itemYDeg[who][cat]);
+                } else if (want && kind == 2) {
                     turn_offset(g_ray.dirXr, g_ray.offRightXr, g_ray.offUpXr, g_config.otherXDeg, g_config.otherYDeg);
                     used = true;
                 }
@@ -326,6 +336,16 @@ void tick(bool gameplay, bool projectionWanted) {
                      used ? "APPLIED" : !want ? "zero" : kind == 1 ? "skipped (their aim is kept)" :
                      kind == 0 ? "skipped until the item is known" : "not applied (no valid ray)");
             kindWas = kind; usedWas = used;
+        }
+        {
+            static int ownWas = -2;
+            const int ownNow = own ? who * 16 + cat : -1;
+            if (ownNow != ownWas) {
+                if (own) DVR_INFO("crosshair: %s's own aim for '%s' APPLIED (%+.1f, %+.1f deg)", who ? "Daud" : "Corvo",
+                                  item_cat_key(cat), g_config.itemXDeg[who][cat], g_config.itemYDeg[who][cat]);
+                else DVR_INFO("crosshair: no per-item aim for this item (category %d) - the shared rule applies", cat);
+                ownWas = ownNow;
+            }
         }
         if (xbowUsed != xbowWas) {
             DVR_INFO("crosshair: crossbow offset %s", xbowUsed == 0 ? "not applied" :
@@ -596,6 +616,32 @@ bool draw_reticle_ui() {
             ov::tip("Positive moves the dot and the bolt up.");
             char lr[48]; _snprintf(lr, sizeof(lr), "Centre %s crossbow", kWho[c]);
             if (dvr::ovl::button(lr)) { cfg.xbowXDeg[c] = cfg.xbowYDeg[c] = 0; changed = true; }
+            ImGui::PopID();
+        }
+    }
+    // Per item, per character: an item with "own aim" ticked uses its own offset
+    // instead of the other-items one above.
+    if (ImGui::CollapsingHeader("Advanced: aim per item and per character")) {
+        static int editWho = -1;
+        const int whoNow = dvr::hands::player_is_daud() ? 1 : 0;
+        if (editWho < 0) editWho = whoNow;
+        ImGui::TextDisabled("Editing:"); ImGui::SameLine();
+        ov::radio_button("Corvo", &editWho, 0); ImGui::SameLine();
+        ov::radio_button("Daud", &editWho, 1);
+        ImGui::SameLine(); ImGui::TextDisabled("(playing as %s)", whoNow ? "Daud" : "Corvo");
+        const int catNow = dvr::hands::aim_item_category(0);
+        for (int c = 0; c < kItemCats; ++c) {
+            ImGui::PushID(100 + c);
+            char lb[96]; _snprintf(lb, sizeof(lb), "%s: own aim%s", item_cat_label(c),
+                                   (editWho == whoNow && c == catNow) ? "  <- in hand" : "");
+            changed |= ov::checkbox(lb, &cfg.itemOwn[editWho][c]);
+            ov::tip("Off: uses the other-items position (the pistol: none). On: the two sliders below.");
+            if (cfg.itemOwn[editWho][c]) {
+                changed |= ov::slider_float("X (deg)", &cfg.itemXDeg[editWho][c], -90.0f, 90.0f, "%+.1f");
+                ov::tip("Positive moves the dot and the aim to the right.");
+                changed |= ov::slider_float("Y (deg)", &cfg.itemYDeg[editWho][c], -90.0f, 90.0f, "%+.1f");
+                ov::tip("Positive moves the dot and the aim up.");
+            }
             ImGui::PopID();
         }
     }

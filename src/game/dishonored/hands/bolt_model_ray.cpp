@@ -271,6 +271,14 @@ bool dvr::hands::aim_item_is_crossbow(int hand)
     return InterlockedCompareExchange(&g_rflSlotXbow[slot], 0, 0) != 0;
 }
 
+// What the aiming hand holds, for the per-item aim offsets (-1 = not read yet).
+int dvr::hands::aim_item_category(int hand)
+{
+    if (hand < 0 || hand > 1) return -1;
+    const int slot = (hand == g_waXbowHand) ? 2 : 1;
+    return (int)InterlockedCompareExchange(&g_rflSlotCat[slot], 0, 0);
+}
+
 // The player is Daud (Knife of Dunwall, Brigmore Witches), not Corvo.
 bool dvr::hands::player_is_daud()
 {

@@ -399,6 +399,12 @@ static void OvlTabAim()
             _snprintf(rv, sizeof(rv), "%.2f", rc.xbowYDeg[0]); ConfigWriteKey("Crosshair", "CrossbowY", rv, "F10 Aim");
             _snprintf(rv, sizeof(rv), "%.2f", rc.xbowXDeg[1]); ConfigWriteKey("Crosshair", "CrossbowDaudX", rv, "F10 Aim");
             _snprintf(rv, sizeof(rv), "%.2f", rc.xbowYDeg[1]); ConfigWriteKey("Crosshair", "CrossbowDaudY", rv, "F10 Aim");
+            for (int w = 0; w < 2; ++w) for (int c = 0; c < dvr::aim::kItemCats; ++c) {
+                char k[48]; const char* wn = w ? "Daud" : "Corvo"; const char* cn = dvr::aim::item_cat_key(c);
+                _snprintf(k, sizeof(k), "Aim%s%sOn", cn, wn); ConfigWriteKey("Crosshair", k, rc.itemOwn[w][c] ? "1" : "0", "F10 Aim");
+                _snprintf(k, sizeof(k), "Aim%s%sX", cn, wn); _snprintf(rv, sizeof(rv), "%.2f", rc.itemXDeg[w][c]); ConfigWriteKey("Crosshair", k, rv, "F10 Aim");
+                _snprintf(k, sizeof(k), "Aim%s%sY", cn, wn); _snprintf(rv, sizeof(rv), "%.2f", rc.itemYDeg[w][c]); ConfigWriteKey("Crosshair", k, rv, "F10 Aim");
+            }
             const char* rk[3] = { "ColorR", "ColorG", "ColorB" };
             for (int i = 0; i < 3; ++i) { _snprintf(rv, sizeof(rv), "%d", rc.rgb[i]); ConfigWriteKey("Crosshair", rk[i], rv, "F10 Aim"); }
         }

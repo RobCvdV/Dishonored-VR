@@ -64,6 +64,8 @@ int aim_item_kind(int hand);
 bool aim_item_is_crossbow(int hand);
 // The player pawn is Daud's (the story DLCs). Separate crossbow offsets per character.
 bool player_is_daud();
+// What the aiming hand holds, as dvr::aim::ItemCat (-1 unknown, 6 the crossbow).
+int aim_item_category(int hand);
 } // namespace dvr::hands
 namespace dvr::aim {
 struct Ray {
@@ -198,7 +200,21 @@ struct Config { bool dot = false, laser = false; int hand = 0; float distanceM =
                 // The crossbow's own aim offset, per character ([0] Corvo, [1] Daud), degrees
                 // in the controller's frame (+x right, +y up). Turns the shared ray while the
                 // crossbow is held, so the dot and the bolt move together.
-                float xbowXDeg[2] = {0.0f, 0.0f}, xbowYDeg[2] = {0.0f, 0.0f}; };   // the tester's tuned position (2026-09-22, fourth pass)  // VR-57 test 1: the HEAD-anchored control
+                float xbowXDeg[2] = {0.0f, 0.0f}, xbowYDeg[2] = {0.0f, 0.0f};
+                // Per-item aim offsets, per character ([who][ItemCat]). An item whose
+                // `own` flag is off keeps the other-items offset (the pistol: none).
+                bool itemOwn[2][6] = {}; float itemXDeg[2][6] = {}, itemYDeg[2][6] = {}; };
+// The per-item categories, in ini/UI order. The crossbow (6) has its own keys above.
+enum ItemCat { kItemPistol = 0, kItemGrenade, kItemGadget, kItemHeart, kItemPower, kItemEmpty, kItemCats };
+inline const char* item_cat_key(int c) {
+    static const char* const k[kItemCats] = { "Pistol", "Grenade", "Gadget", "Heart", "Power", "EmptyHand" };
+    return (c >= 0 && c < kItemCats) ? k[c] : "?";
+}
+inline const char* item_cat_label(int c) {
+    static const char* const k[kItemCats] = { "Pistol", "Grenades and smoke bombs", "Gadgets (razors, arc mines)",
+                                              "The Heart", "Powers (Blink, Pull, Windblast...)", "Empty hand (grab, use)" };
+    return (c >= 0 && c < kItemCats) ? k[c] : "?";
+}   // the tester's tuned position (2026-09-22, fourth pass)  // VR-57 test 1: the HEAD-anchored control
                                              // dot, which no controller enters. See
                                              // core/vr/aim_visual.h for what it settles.
 Config config();

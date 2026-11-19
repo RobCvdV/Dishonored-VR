@@ -161,7 +161,8 @@ static void BlinkLatch()
         ++g_blkScanned;
         if (!o || ((uintptr_t)o & 3) || !RangeReadable(o, 0x100)) continue;
         const char* cn = ObjClassName(o);
-        if (!cn || !strstr(cn, "ActivePowerComponent_Blink")) continue;
+        if (!cn || (!strstr(cn, "ActivePowerComponent_Blink") &&
+                    !strstr(cn, "ActivePowerComponent_Transversal"))) continue;   // Daud's Blink
         ++g_blkClassHit;
         if (!BpIsLive(o)) { ++g_blkNotLive; continue; }
         g_blkObj = o; g_blkIdx = cur; g_blkCls = *(void**)(o + kClassOff);
@@ -609,7 +610,9 @@ static bool BlinkAdoptCaller(uint8_t* o, const float* eng)
     if (!RangeReadable(o, kClassOff + 4)) return false;
     const char* cn = ObjClassName(o);
     char chain[192] = "";
-    const bool blinkCls = cn && strstr(cn, "Blink");
+    // Daud's Blink is DisDLC06ActivePowerComponent_Transversal (measured 2026-11-19:
+    // the refusal log named it, Outer DisDLC07PlayerPawn, heading 0.0 deg off the view).
+    const bool blinkCls = cn && (strstr(cn, "Blink") || strstr(cn, "Transversal"));
     const bool owned = blinkCls && BlinkOwnedByPlayer(o, chain, sizeof(chain));
     const float yawOff = BlinkYawOffView(eng);
     const bool view  = blinkCls && !owned && yawOff >= 0.0f && yawOff < 8.0f;
