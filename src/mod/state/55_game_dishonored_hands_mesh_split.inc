@@ -784,6 +784,15 @@ static const float kMpTrimPosLimit = 0.25f;
 // and by F10 Hands.
 static float    g_mpTrimPT[3] = { 0.0f, 0.0f, 0.0f };   // metres, palm frame
 static float    g_mpTrimPR[3] = { 0.0f, 0.0f, 0.0f };   // degrees, XYZ
+// PER CHARACTER (2026-11-19). The live trims above are the CURRENT character's. Daud's
+// hands are a different mesh on a hands-only rig, so Corvo's tuning skews them; each
+// keeps a set ([Hands] Trim<L|R|LP>* for Corvo, TrimDaud<L|R|LP>* for Daud, seeded from
+// Corvo's when absent). The set is swapped on the script lane when the pawn changes.
+struct MpTrimSet { float T[2][3], R[2][3], PT[3], PR[3]; };
+static MpTrimSet g_mpTrimSets[2] = {};
+static int       g_mpTrimWho = 0;                          // whose set is live
+static void MpTrimCapture(MpTrimSet& s);                   // mesh_split.cpp
+static void MpTrimApply(const MpTrimSet& s);
 static bool     g_mpPowTrimOn = true;                     // [Hands] PowerTrim
 // [Hands] AdjustInView=1: a numpad or F10 step moves the hand along YOUR view's right/forward/up
 // (and turns it about them), converted into the palm-frame trim at the press. 0 = the raw palm axes.

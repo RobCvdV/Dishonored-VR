@@ -12,10 +12,15 @@ namespace dvr::hands {
 ModelRaySnapshot model_ray_snapshot(int hand) {
     ModelRaySnapshot r;
     if(hand<0||hand>1)return r;
+    // 2026-11-19: Daud's wristbow line ONLY while the wristbow is in that hand. It sits
+    // on the forearm about 57 degrees off the hand-held line, and handing it to every
+    // item made the tester's pistol need +62 degrees. Everything Daud holds in the
+    // hand (pistol, grenades, powers, grab) aims along the hand line, Corvo's.
     const int who=BrWho();
+    const int slot=(hand==g_waXbowHand)?2:1;
+    const bool xbow=InterlockedCompareExchange(&g_rflSlotXbow[slot],0,0)!=0;
     AcquireSRWLockShared(&g_brLock);
-    r=g_brRay[who*2+hand];
-    if(who&&!r.ok)r=g_brRay[hand];
+    r=(who&&xbow&&g_brRay[2+hand].ok)?g_brRay[2+hand]:g_brRay[hand];
     ReleaseSRWLockShared(&g_brLock);
     return r;
 }

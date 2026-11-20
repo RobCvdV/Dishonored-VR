@@ -4976,16 +4976,32 @@ static bool MpTrimViewStep(int hand, bool rot, int axis, float amount, float* T,
 
 // Write a hand's whole trim back (position and rotation, all three axes): a view step changes
 // every palm axis at once. pre: "L", "R" or "LP".
+static void MpTrimCapture(MpTrimSet& s)
+{
+    for (int a = 0; a < 3; ++a) {
+        for (int h = 0; h < 2; ++h) { s.T[h][a] = g_mpTrimT[h][a]; s.R[h][a] = g_mpTrimR[h][a]; }
+        s.PT[a] = g_mpTrimPT[a]; s.PR[a] = g_mpTrimPR[a];
+    }
+}
+static void MpTrimApply(const MpTrimSet& s)
+{
+    for (int a = 0; a < 3; ++a) {
+        for (int h = 0; h < 2; ++h) { g_mpTrimT[h][a] = s.T[h][a]; g_mpTrimR[h][a] = s.R[h][a]; }
+        g_mpTrimPT[a] = s.PT[a]; g_mpTrimPR[a] = s.PR[a];
+    }
+}
 static void MpTrimSave(const char* pre, const float* T, const float* R, const char* who)
 {
     static const char* const kAx[3] = { "X", "Y", "Z" };
+    const char* chr = g_mpTrimWho ? "Daud" : "";            // the live set is this character's
     for (int a = 0; a < 3; ++a) {
-        char key[32], val[32];
-        _snprintf(key, sizeof(key), "Trim%sT%s", pre, kAx[a]); _snprintf(val, sizeof(val), "%.4f", (double)T[a]);
+        char key[40], val[32];
+        _snprintf(key, sizeof(key), "Trim%s%sT%s", chr, pre, kAx[a]); _snprintf(val, sizeof(val), "%.4f", (double)T[a]);
         ConfigWriteKey("Hands", key, val, who);
-        _snprintf(key, sizeof(key), "Trim%sR%s", pre, kAx[a]); _snprintf(val, sizeof(val), "%.2f", (double)R[a]);
+        _snprintf(key, sizeof(key), "Trim%s%sR%s", chr, pre, kAx[a]); _snprintf(val, sizeof(val), "%.2f", (double)R[a]);
         ConfigWriteKey("Hands", key, val, who);
     }
+    MpTrimCapture(g_mpTrimSets[g_mpTrimWho]);
 }
 
 static const char* MpAdjModeName(int m)
@@ -5029,6 +5045,22 @@ static const char* kMpAdjKeyName[6] = { "Numpad 8", "Numpad 2", "Numpad 6",
 
 static void MpCalibTick(void)
 {
+    {   // swap the hand trims when the player character changes (Corvo <-> Daud)
+        const int who = InterlockedCompareExchange(&g_playerDaud, 0, 0) ? 1 : 0;
+        if (who != g_mpTrimWho) {
+            MpTrimCapture(g_mpTrimSets[g_mpTrimWho]);
+            MpTrimApply(g_mpTrimSets[who]);
+            g_mpTrimWho = who;
+            MpPublishHandCal(0); MpPublishHandCal(1);
+            Log("ms/palette/adjust: hand positions switched to %s's set - left (%+.1f %+.1f %+.1f) mm "
+                "(%+.2f %+.2f %+.2f) deg, right (%+.1f %+.1f %+.1f) mm (%+.2f %+.2f %+.2f) deg",
+                who ? "DAUD" : "Corvo",
+                g_mpTrimT[0][0]*1000.0, g_mpTrimT[0][1]*1000.0, g_mpTrimT[0][2]*1000.0,
+                (double)g_mpTrimR[0][0], (double)g_mpTrimR[0][1], (double)g_mpTrimR[0][2],
+                g_mpTrimT[1][0]*1000.0, g_mpTrimT[1][1]*1000.0, g_mpTrimT[1][2]*1000.0,
+                (double)g_mpTrimR[1][0], (double)g_mpTrimR[1][1], (double)g_mpTrimR[1][2]);
+        }
+    }
     // VR-57: write down a freshly measured model axis, with the grip it was measured
     // against so a later recalibration invalidates it rather than silently aiming
     // through a frame that no longer exists.
@@ -5297,6 +5329,8 @@ static void MpTrimPanel()
     float* T = (e == 2) ? g_mpTrimPT : g_mpTrimT[hand];
     float* R = (e == 2) ? g_mpTrimPR : g_mpTrimR[hand];
     const char* pre = (e == 2) ? "LP" : (hand ? "R" : "L");
+    ImGui::TextDisabled("Editing %s's hand positions (each character keeps their own).",
+                        g_mpTrimWho ? "Daud" : "Corvo");
     if (e == 2 && inUse != 2)
         ImGui::TextDisabled("applies while a power is in the left hand (none is now) - take one out to see it");
     else if (e == 0 && inUse == 2)

@@ -3555,6 +3555,29 @@ static void LoadConfig()
             g_mpTrimPT[a] = Fin::ok(reqT) ? (reqT > kMpTrimPosLimit ? kMpTrimPosLimit : reqT < -kMpTrimPosLimit ? -kMpTrimPosLimit : reqT) : 0.0f;
             g_mpTrimPR[a] = Fin::ok(reqR) ? (reqR > kMpTrimRotLimit ? kMpTrimRotLimit : reqR < -kMpTrimRotLimit ? -kMpTrimRotLimit : reqR) : 0.0f;
         }
+        // Per character: the values above are Corvo's. Daud's set comes from TrimDaud*
+        // keys, each seeded from Corvo's value when absent (mesh_split state, MpTrimSet).
+        MpTrimCapture(g_mpTrimSets[0]);
+        {
+            MpTrimSet& d = g_mpTrimSets[1];
+            d = g_mpTrimSets[0];
+            int found = 0;
+            static const char* const kPre[3] = { "DaudL", "DaudR", "DaudLP" };
+            for (int s = 0; s < 3; ++s) for (int a = 0; a < 3; ++a) {
+                float* T = s == 2 ? &d.PT[a] : &d.T[s][a];
+                float* R = s == 2 ? &d.PR[a] : &d.R[s][a];
+                char k[40];
+                _snprintf(k, sizeof(k), "Trim%sT%s", kPre[s], axn[a]);
+                const float t = IniFloat(ini, "Hands", k, 9999.0f);
+                _snprintf(k, sizeof(k), "Trim%sR%s", kPre[s], axn[a]);
+                const float r = IniFloat(ini, "Hands", k, 9999.0f);
+                if (Fin::ok(t) && t < 9000.0f) { *T = t > kMpTrimPosLimit ? kMpTrimPosLimit : t < -kMpTrimPosLimit ? -kMpTrimPosLimit : t; ++found; }
+                if (Fin::ok(r) && r < 9000.0f) { *R = r > kMpTrimRotLimit ? kMpTrimRotLimit : r < -kMpTrimRotLimit ? -kMpTrimRotLimit : r; ++found; }
+            }
+            if (g_mpTrimWho == 1) MpTrimApply(d);   // a reload while playing Daud keeps Daud's set live
+            Log("config: Daud's hand positions %s (TrimDaudL/R/LP*, %d of 18 values stored)",
+                found ? "LOADED" : "start from Corvo's", found);
+        }
         Log("config: powers hand trim %s - translation (%+.1f %+.1f %+.1f) mm rotation "
             "(%+.2f %+.2f %+.2f) deg, used for the LEFT hand while it holds a power "
             "([Hands] PowerTrim, TrimLPT*/TrimLPR*; seeded from the left trim when absent)",
@@ -4443,28 +4466,24 @@ static void OverlaySaveDefaults()
                 WritePrivateProfileStringA("Hands", key, v, ini);
             }
         }
-        for (int h = 0; h < 2; h++) {
-            const char* sfx = h ? "R" : "L";
-            char key[32];
-            for (int a = 0; a < 3; a++) {
-                _snprintf(key, sizeof(key), "Trim%sT%s", sfx, ax[a]);
-                _snprintf(v, 64, "%.4f", g_mpTrimT[h][a]);
-                WritePrivateProfileStringA("Hands", key, v, ini);
-                _snprintf(key, sizeof(key), "Trim%sR%s", sfx, ax[a]);
-                _snprintf(v, 64, "%.2f", g_mpTrimR[h][a]);
-                WritePrivateProfileStringA("Hands", key, v, ini);
+        MpTrimCapture(g_mpTrimSets[g_mpTrimWho]);   // per character: write both sets
+        for (int w = 0; w < 2; w++) {
+            const MpTrimSet& s = g_mpTrimSets[w];
+            const char* chr = w ? "Daud" : "";
+            char key[40];
+            for (int h = 0; h < 3; h++) {
+                const char* sfx = h == 2 ? "LP" : h ? "R" : "L";
+                for (int a = 0; a < 3; a++) {
+                    _snprintf(key, sizeof(key), "Trim%s%sT%s", chr, sfx, ax[a]);
+                    _snprintf(v, 64, "%.4f", h == 2 ? s.PT[a] : s.T[h][a]);
+                    WritePrivateProfileStringA("Hands", key, v, ini);
+                    _snprintf(key, sizeof(key), "Trim%s%sR%s", chr, sfx, ax[a]);
+                    _snprintf(v, 64, "%.2f", h == 2 ? s.PR[a] : s.R[h][a]);
+                    WritePrivateProfileStringA("Hands", key, v, ini);
+                }
             }
         }
         WritePrivateProfileStringA("Hands", "PowerTrim", g_mpPowTrimOn ? "1" : "0", ini);
-        for (int a = 0; a < 3; a++) {
-            char key[32];
-            _snprintf(key, sizeof(key), "TrimLPT%s", ax[a]);
-            _snprintf(v, 64, "%.4f", g_mpTrimPT[a]);
-            WritePrivateProfileStringA("Hands", key, v, ini);
-            _snprintf(key, sizeof(key), "TrimLPR%s", ax[a]);
-            _snprintf(v, 64, "%.2f", g_mpTrimPR[a]);
-            WritePrivateProfileStringA("Hands", key, v, ini);
-        }
         _snprintf(v, 64, "%.2f", g_mpModelScale);
         WritePrivateProfileStringA("Hands", "ModelScale", v, ini);
         WritePrivateProfileStringA("Hands", "Adjust", g_mpAdjOn ? "1" : "0", ini);
