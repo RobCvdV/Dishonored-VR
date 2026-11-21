@@ -200,6 +200,20 @@ static void UpdateVirtualPad()
     // Physical pickup: a grip pressed with loot in reach is swallowed BEFORE the remap (so whatever
     // is bound to that grip does not fire) and Interact is pressed for a moment instead.
     dvr::vr::InputSnapshot rawForBinds=raw;
+    {   // 2026-11-21: the armed align step takes the next grip squeeze; the game never sees it
+        static bool swallowL = false, swallowR = false, prevL = false, prevR = false;
+        const bool downL = raw.gripL > 0.8f, downR = raw.gripR > 0.8f;
+        if (dvr::aim::align_armed() && !g_ovlVisible && ((downL && !prevL) || (downR && !prevR))) {
+            swallowL = downL && !prevL; swallowR = downR && !prevR;   // a fresh squeeze only
+            {
+                dvr::aim::fire_align();
+                Log("crosshair/align: grip squeezed (%s) - capturing the controller's aim now", swallowL ? "left" : "right");
+            }
+        }
+        if (swallowL) { if (raw.gripL < 0.2f) swallowL = false; rawForBinds.gripL = 0.0f; }
+        if (swallowR) { if (raw.gripR < 0.2f) swallowR = false; rawForBinds.gripR = 0.0f; }
+        prevL = downL; prevR = downR;
+    }
     const bool pickupPress=PickupPadFilter(rawForBinds,g_ovlVisible || g_menuOpen || g_inMenu || UiSurfaceBlocks() || CineActive());
     dvr::vr::InputSnapshot in=dvr::binds::apply(rawForBinds,binds,bindMuted);
     if (pickupPress) in.x=true;

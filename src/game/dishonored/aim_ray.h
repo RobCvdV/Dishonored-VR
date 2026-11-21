@@ -221,6 +221,10 @@ Config config();
 // 2026-11-21: after delayMs, set the held item's offset (this character) so the dot lies on
 // the controller's own pointing axis. take_align_save() tells the script lane to write it.
 void request_align(uint32_t delayMs);
+// Arm instead of a timer: the next grip squeeze (pad bridge) captures. windowMs to give up.
+void arm_align(uint32_t windowMs);
+bool align_armed();
+void fire_align();
 bool align_pending();
 bool take_align_save();
 const char* align_message();

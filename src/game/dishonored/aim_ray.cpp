@@ -42,6 +42,7 @@ bool        g_modelRayUsed = false;   // the measured axis supplied this frame's
 // each item by eye with the panel in the way; one request captures the controller's own
 // pointing axis after a countdown and solves this item's offset so the dot lies on it.
 std::atomic<uint64_t> g_alignAtMs{0};
+std::atomic<uint64_t> g_alignArmedUntil{0};   // armed: the next grip squeeze captures (2026-11-21, tester's idea)
 std::atomic<bool>     g_alignSave{false};
 char                  g_alignMsg[192] = "";
 void log_status() {
@@ -77,7 +78,22 @@ void request_align(uint32_t delayMs) {
     g_alignAtMs.store(GetTickCount64() + delayMs);
     _snprintf(g_alignMsg, sizeof(g_alignMsg), "point the controller... (%u s)", delayMs / 1000);
 }
-bool align_pending() { return g_alignAtMs.load() != 0; }
+void arm_align(uint32_t windowMs) {
+    g_alignArmedUntil.store(GetTickCount64() + windowMs);
+    _snprintf(g_alignMsg, sizeof(g_alignMsg), "armed: aim, then squeeze the grip (%u s)", windowMs / 1000);
+}
+bool align_armed() {
+    const uint64_t until = g_alignArmedUntil.load();
+    if (!until) return false;
+    if (GetTickCount64() > until) {
+        g_alignArmedUntil.store(0);
+        _snprintf(g_alignMsg, sizeof(g_alignMsg), "align timed out - nothing changed");
+        return false;
+    }
+    return true;
+}
+void fire_align() { g_alignArmedUntil.store(0); request_align(0); }
+bool align_pending() { return g_alignAtMs.load() != 0 || g_alignArmedUntil.load() != 0; }
 bool take_align_save() { return g_alignSave.exchange(false); }
 const char* align_message() { return g_alignMsg; }
 void request_blink_ray(bool enabled) { g_blinkRequested.store(enabled); }
