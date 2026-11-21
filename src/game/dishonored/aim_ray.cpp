@@ -332,7 +332,9 @@ void tick(bool gameplay, bool projectionWanted) {
     // being on and not yet ready. While it is pending, no guide is shown at all. No
     // guide is honest; a guide in the wrong place that later moves is not, and the
     // stated requirement is that a laser which starts correct must never move.
-    if (g_config.modelRay && !modelUsed && g_ray.ok) {
+    // ONE AIM (2026-11-22) never waits for the axis: it is the controller ray by design. Without
+    // this the toggle hid the guide and left every shot on head aim (the tester's run).
+    if (g_config.modelRay && !g_config.unifiedAim && !modelUsed && g_ray.ok) {
         g_ray.ok = false;
         g_ray.why = "waiting for the shared bolt axis to settle (equip the crossbow "
                     "with ordinary bolts once; no guide is shown until it is measured, "
