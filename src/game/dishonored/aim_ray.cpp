@@ -543,6 +543,20 @@ void tick(bool gameplay, bool projectionWanted) {
         }
         if (!carrying && (dvr::anim::active() || dvr::anim::weight() < 1.0f)) out = {};
     }
+    // 2026-11-21 ALIGN TARGET: while an align is armed, show what it aligns TO. The small dot
+    // and beam are the controller's own pointing axis; the big dot is the current aim. The
+    // squeeze moves the big dot onto the small one. Shown even when the dot is off or an
+    // animation owns the arms, because without it the tester could not see the target.
+    if (align_armed() || g_alignAtMs.load()) {
+        const Ray target = from_pose(hand, sample.aimValid, sample.aimPos, sample.aimQuat,
+                                     sample.generation, sample.stampMs, now);
+        out = visual(g_ray, true, false, g_config.distanceM, g_config.sizeDeg * 1.3f);
+        visual_append(out, target, true, false, g_config.distanceM, g_config.sizeDeg * 0.6f);
+        visual_append(out, target, false, true, g_config.distanceM, g_config.sizeDeg * 0.6f);
+        out.enabled = true;
+        out.valid = g_ray.ok || target.ok;
+        out.generation = g_ray.gen; out.sampleMs = g_ray.sampleMs;
+    }
     dvr::vr::set_aim_visual(out);
     if (std::strcmp(g_lastWhy, g_ray.why)) {
         DVR_INFO("crosshair: ray %s (hand=%s, gen=%u); %s", g_ray.why,
