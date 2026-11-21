@@ -43,7 +43,9 @@ bool        g_modelRayUsed = false;   // the measured axis supplied this frame's
 // pointing axis after a countdown and solves this item's offset so the dot lies on it.
 std::atomic<uint64_t> g_alignAtMs{0};
 std::atomic<uint64_t> g_alignArmedUntil{0};
-std::atomic<int>      g_alignMode{0};         // 0 = this item's aim, 1 = this hand's position
+std::atomic<int>      g_alignMode{0};         // 0 aim to controller, 3 (retired) solved hand, 4 hand angle freeze, 5 aim at the locked dot
+bool                  g_lockHave = false;     // mode 5: the reticle point locked at the arm
+float                 g_lockP[3] = {};
 std::atomic<bool>     g_handAlignReady{false};
 float                 g_handAlignR[3] = {};   // the solved trim rotation, degrees   // armed: the next grip squeeze captures (2026-11-21, tester's idea)
 std::atomic<bool>     g_alignSave{false};
@@ -83,6 +85,7 @@ void request_align(uint32_t delayMs) {
 }
 void arm_align(uint32_t windowMs, int mode) {
     g_alignMode.store(mode);
+    g_lockHave = false;
     g_alignArmedUntil.store(GetTickCount64() + windowMs);
     _snprintf(g_alignMsg, sizeof(g_alignMsg), "armed: aim, then squeeze the grip (%u s)", windowMs / 1000);
 }
@@ -223,7 +226,7 @@ void tick(bool gameplay, bool projectionWanted) {
             // 2026-11-21 HAND ALIGN: turn this hand's active trim so the measured axis (the
             // held item's barrel line, which rides the trim) points where the controller points.
             const uint64_t at = g_alignAtMs.load();
-            if (at && now >= at && g_alignMode.load() == 1 && hand == 0 && sample.aimValid) {
+            if (at && now >= at && g_alignMode.load() == 3 && hand == 0 && sample.aimValid) {
                 g_alignAtMs.store(0);
                 float q[4] = { sample.aimQuat[0], sample.aimQuat[1], sample.aimQuat[2], sample.aimQuat[3] };
                 const float qn = std::sqrt(q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3]);
@@ -269,7 +272,7 @@ void tick(bool gameplay, bool projectionWanted) {
     }
     {   // a hand align that could not use a measured axis this frame
         const uint64_t at = g_alignAtMs.load();
-        if (at && now >= at && g_alignMode.load() == 1) {
+        if (at && now >= at && g_alignMode.load() == 3) {
             g_alignAtMs.store(0);
             _snprintf(g_alignMsg, sizeof(g_alignMsg), "hand align: no measured aim line for this hand yet "
                       "(equip the crossbow with normal bolts once) - nothing changed");
@@ -405,10 +408,27 @@ void tick(bool gameplay, bool projectionWanted) {
                 for (int i = 0; i < 3; ++i) g_ray.baseDirXr[i] = g_ray.dirXr[i];
                 g_ray.baseOk = true;   // published whether or not the offset applies (the carry hold uses it)
                 const uint64_t alignAt = g_alignAtMs.load();
-                if (alignAt && now >= alignAt && g_alignMode.load() == 0) {
+                if (alignAt && now >= alignAt && g_alignMode.load() == 4) {
+                    g_alignAtMs.store(0);   // hand angle: the script lane applies it (g_mpFreezeGrab)
+                    const int who = dvr::hands::player_is_daud() ? 1 : 0;
+                    if (xbow) { g_config.xbowXDeg[who] = g_config.xbowYDeg[who] = 0; }
+                    else if (cat >= 0 && cat < kItemCats) {
+                        g_config.itemOwn[who][cat] = true; g_config.itemXDeg[who][cat] = g_config.itemYDeg[who][cat] = 0;
+                    }
+                    g_alignSave.store(true);
+                    _snprintf(g_alignMsg, sizeof(g_alignMsg), "%s's hand angle set from your controller; that item's aim offset reset to 0",
+                              who ? "Daud" : "Corvo");
+                }
+                const int amode = g_alignMode.load();
+                if (alignAt && now >= alignAt && (amode == 0 || (amode == 5 && g_lockHave))) {
                     g_alignAtMs.store(0);
                     const float fz[3] = {0, 0, -1};
                     float t[3];
+                    if (amode == 5) {   // toward the locked dot, from where the ray starts now
+                        for (int i = 0; i < 3; ++i) t[i] = g_lockP[i] - g_ray.originXr[i];
+                        const float tn = std::sqrt(t[0]*t[0] + t[1]*t[1] + t[2]*t[2]);
+                        for (int i = 0; i < 3; ++i) t[i] /= (tn > 1e-4f ? tn : 1.0f);
+                    } else
                     dvr::xrmath::quat_rotate(q[0], q[1], q[2], q[3], fz, t);   // where the controller points
                     // Solve X/Y so that turn_offset_yx(base) lands on t: coarse grid, then a fine one.
                     auto err = [&](float x, float y) {
@@ -547,7 +567,19 @@ void tick(bool gameplay, bool projectionWanted) {
     // and beam are the controller's own pointing axis; the big dot is the current aim. The
     // squeeze moves the big dot onto the small one. Shown even when the dot is off or an
     // animation owns the arms, because without it the tester could not see the target.
-    if (align_armed() || g_alignAtMs.load()) {
+    if ((align_armed() || g_alignAtMs.load()) && g_alignMode.load() == 5) {
+        // AIM: the dot is locked where it was; the small dot and beam are where the item aims now.
+        if (!g_lockHave && g_ray.ok) {
+            for (int i = 0; i < 3; ++i) g_lockP[i] = g_ray.originXr[i] + g_config.distanceM * g_ray.dirXr[i];
+            g_lockHave = true;
+        }
+        Ray lock; lock.ok = g_lockHave; lock.gen = g_ray.gen; lock.sampleMs = g_ray.sampleMs;
+        for (int i = 0; i < 3; ++i) { lock.dirXr[i] = g_ray.dirXr[i]; lock.originXr[i] = g_lockP[i] - g_config.distanceM * g_ray.dirXr[i]; }
+        out = visual(lock, true, false, g_config.distanceM, g_config.sizeDeg * 1.4f);
+        visual_append(out, g_ray, true, true, g_config.distanceM, g_config.sizeDeg * 0.6f);
+        out.enabled = true; out.valid = g_lockHave;
+        out.generation = g_ray.gen; out.sampleMs = g_ray.sampleMs;
+    } else if (align_armed() || g_alignAtMs.load()) {
         const Ray target = from_pose(hand, sample.aimValid, sample.aimPos, sample.aimQuat,
                                      sample.generation, sample.stampMs, now);
         out = visual(g_ray, true, false, g_config.distanceM, g_config.sizeDeg * 1.3f);

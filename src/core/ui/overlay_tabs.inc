@@ -388,15 +388,18 @@ static void OvlTabAim()
     if (OvlSec("Reticle (the aim dot)", kOvlB, "The dot that shows where your hand is aiming.")) {
         // 2026-11-21: one press per item instead of tuning by eye. The panel closes, and
         // 3 seconds later the held item's aim is set to where the controller points.
-        if (dvr::ovl::button("ALIGN THIS ITEM TO MY CONTROLLER (then squeeze grip)")) {
-            dvr::aim::arm_align(30000);
+        if (dvr::ovl::button("ADJUST AIM (dot locks in place, then squeeze grip)")) {
+            g_mpFreezeHave = false;
+            InterlockedExchange(&g_mpFreezeMode, 2);
+            dvr::aim::arm_align(60000, 5);
             g_ovlVisible = false;
-            Log("crosshair/align: armed from F10 - the panel closes; aim, then squeeze either grip");
+            Log("crosshair/align: AIM armed from F10 - the dot is locked and the hand's position held; "
+                "aim the item at the dot, then squeeze a grip");
         }
-        OvlTip("Hold the item you want to set. Press: the panel closes. Point the controller the way you "
-               "naturally aim and squeeze a grip - that squeeze goes to the mod, not the game. That item's "
-               "aim (for the current character) is set so the dot lies straight along your controller. "
-               "Repeat per item. Gives up after 30 seconds.");
+        OvlTip("Hold the item, press: the panel closes. The big dot stays where it is and the hand stays in "
+               "place but still turns with your controller. Aim the hand or weapon at the big dot the way "
+               "that feels natural (the small dot is where it aims now) and squeeze a grip: that item's aim is "
+               "set so the dot follows. Per item, per character. 60 s to give up.");
         if (dvr::aim::align_message()[0]) ImGui::TextDisabled("%s", dvr::aim::align_message());
         if (dvr::aim::draw_reticle_ui()) {   // VR-141: saved at once
             const auto rc = dvr::aim::config(); char rv[32];

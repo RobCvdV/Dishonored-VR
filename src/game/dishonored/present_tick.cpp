@@ -276,6 +276,13 @@ static void DvrConsumePoses()
             dvr::vr::HeadPose hpp = { pos[0], pos[1], pos[2], q[0], q[1], q[2], q[3] };
             float m[3][4];
             DvrPoseTo3x4(hpp, m);
+            memcpy(g_devPoseLive[h], m, sizeof(m));
+            const LONG fm = g_mpFreezeMode;
+            if (h == 0 && fm) {
+                if (!g_mpFreezeHave) { memcpy(g_mpFreezePose, m, sizeof(m)); g_mpFreezeHave = true; }
+                if (fm == 1) memcpy(m, g_mpFreezePose, sizeof(m));                 // all of it
+                else for (int r = 0; r < 3; ++r) m[r][3] = g_mpFreezePose[r][3];   // the position only
+            }
             memcpy(g_devPose[3 + h], m, sizeof(g_devPose[0]));
             g_devPoseOk[3 + h] = true;
         } else g_devPoseOk[3 + h] = false;

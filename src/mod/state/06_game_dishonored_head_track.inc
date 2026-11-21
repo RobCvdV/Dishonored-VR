@@ -106,6 +106,17 @@ static float g_viewYawRad   = 0.0f;
 // WaitGetPoses time - [0] is the HMD; controllers found via g_ctrlIdx.
 static float g_devPose[16][3][4];
 static bool  g_devPoseOk[16] = {false};
+// 2026-11-22 ADJUST MODES (the tester's design). 1 = HAND ANGLE: the left hand's pose is frozen
+// in the world while a beam shows the live controller; the grip squeeze turns that item's hand
+// trim by the difference. 2 = AIM: only the left hand's POSITION is frozen (its angles stay live)
+// and the reticle is locked in space; aim the item at it and squeeze. Present lane substitutes
+// g_devPose[3] from these; the live poses stay in g_devPoseLive.
+static volatile LONG g_mpFreezeMode = 0;
+static bool  g_mpFreezeHave = false;
+static float g_mpFreezePose[3][4];          // the left grip pose at the freeze
+static float g_mpFreezeLiveAtGrab[3][4];    // the live left grip pose at the squeeze
+static float g_devPoseLive[2][3][4];
+static volatile LONG g_mpFreezeGrab = 0;    // the squeeze: the script lane applies the hand angle
 static int   g_ctrlIdx[2] = {-1, -1};   // tracked-device index: 0=left 1=right
 
 // Stage 7.3: MotionAim config (hand-aimed projectiles)

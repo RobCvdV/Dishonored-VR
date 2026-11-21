@@ -206,6 +206,10 @@ static void UpdateVirtualPad()
         if (dvr::aim::align_armed() && !g_ovlVisible && ((downL && !prevL) || (downR && !prevR))) {
             swallowL = downL && !prevL; swallowR = downR && !prevR;   // a fresh squeeze only
             {
+                if (g_mpFreezeMode == 1) {   // hand angle: hand the live pose to the script lane
+                    memcpy(g_mpFreezeLiveAtGrab, g_devPoseLive[0], sizeof(g_mpFreezeLiveAtGrab));
+                    InterlockedExchange(&g_mpFreezeGrab, 1);
+                }
                 dvr::aim::fire_align();
                 Log("crosshair/align: grip squeezed (%s) - capturing the controller's aim now", swallowL ? "left" : "right");
             }
@@ -213,6 +217,12 @@ static void UpdateVirtualPad()
         if (swallowL) { if (raw.gripL < 0.2f) swallowL = false; rawForBinds.gripL = 0.0f; }
         if (swallowR) { if (raw.gripR < 0.2f) swallowR = false; rawForBinds.gripR = 0.0f; }
         prevL = downL; prevR = downR;
+        // the freeze ends with the squeeze or the timeout; aim mode keeps it one frame longer
+        // so the solve still sees the frozen position
+        if (g_mpFreezeMode && !dvr::aim::align_pending()) {
+            InterlockedExchange(&g_mpFreezeMode, 0);
+            g_mpFreezeHave = false;
+        }
     }
     const bool pickupPress=PickupPadFilter(rawForBinds,g_ovlVisible || g_menuOpen || g_inMenu || UiSurfaceBlocks() || CineActive());
     dvr::vr::InputSnapshot in=dvr::binds::apply(rawForBinds,binds,bindMuted);

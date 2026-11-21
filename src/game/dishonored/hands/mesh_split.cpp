@@ -5077,6 +5077,33 @@ static void MpCalibTick(void)
                 MpTrimPre(0), (double)R[0], (double)R[1], (double)R[2]);
         }
     }
+    if (InterlockedExchange(&g_mpFreezeGrab, 0)) {
+        // HAND ANGLE: the hand was drawn with the frozen grip R0 and trim T0; keep that world
+        // orientation under the live grip R1:  R1*G*T1 = R0*G*T0  ->  T1 = G^T R1^T R0 G T0.
+        const int k = MpItemSlotNow();
+        if (!MpBowTrimActive(0) && !MpPowerTrimActive(0) && k >= 0 && !g_mpTrimIOn[k]) {
+            for (int a = 0; a < 3; ++a) { g_mpTrimIT[k][a] = g_mpTrimT[0][a]; g_mpTrimIR[k][a] = g_mpTrimR[0][a]; }
+            g_mpTrimIOn[k] = true;   // this item gets its own position
+            MpTrimItemOnSave(k, "the hand angle adjust");
+        }
+        float* T = MpTrimTFor(0); float* R = MpTrimRFor(0);
+        dvr::hf::Mat3 R0, R1;
+        for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) {
+            R0.m[r*3+c] = g_mpFreezePose[r][c]; R1.m[r*3+c] = g_mpFreezeLiveAtGrab[r][c];
+        }
+        const dvr::hf::Mat3& G = g_mpGrip[0];
+        const dvr::hf::Mat3 T0 = dvr::hf::euler_xyz_deg_to_mat(R[0], R[1], R[2]);
+        const dvr::hf::Mat3 T1 = dvr::hf::mul3(dvr::hf::transpose3(G),
+            dvr::hf::mul3(dvr::hf::transpose3(R1), dvr::hf::mul3(R0, dvr::hf::mul3(G, T0))));
+        float ex, ey, ez; dvr::hf::mat_to_euler_xyz_deg(T1, &ex, &ey, &ez);
+        const float e3[3] = { ex, ey, ez };
+        for (int a = 0; a < 3; ++a)
+            R[a] = e3[a] > kMpTrimRotLimit ? kMpTrimRotLimit : e3[a] < -kMpTrimRotLimit ? -kMpTrimRotLimit : e3[a];
+        MpTrimSave(MpTrimPre(0), T, R, "the hand angle adjust");
+        MpPublishHandCal(0);
+        Log("ms/palette/adjust: HAND ANGLE set for the %s position - rotation now (%+.2f %+.2f %+.2f) deg; "
+            "the position is unchanged", MpTrimPre(0), (double)R[0], (double)R[1], (double)R[2]);
+    }
     if (dvr::aim::take_align_save()) ConfigSaveAimOffsets("the align step");
     {   // swap the hand trims when the player character changes (Corvo <-> Daud)
         const int who = InterlockedCompareExchange(&g_playerDaud, 0, 0) ? 1 : 0;
@@ -5406,16 +5433,19 @@ static void MpTrimPanel()
     else if (e == 0 && inUse == 2)
         ImGui::TextDisabled("applies to the left hand without a power (a power is out now)");
 
-    if (e != 1 && dvr::ovl::button("ALIGN THIS HAND TO MY CONTROLLER (then squeeze grip)")) {
+    if (e != 1 && dvr::ovl::button("ADJUST HAND ANGLE (hand freezes, then squeeze grip)")) {
         picked = -1;                              // follow what is in the hand
-        dvr::aim::arm_align(30000, 1);
+        g_mpFreezeHave = false;
+        InterlockedExchange(&g_mpFreezeMode, 1);
+        dvr::aim::arm_align(60000, 4);
         g_ovlVisible = false;
-        Log("crosshair/align: hand align armed from F10 - aim, then squeeze a grip");
+        Log("crosshair/align: HAND ANGLE armed from F10 - the left hand is frozen; hold the controller "
+            "the way that item should sit, then squeeze a grip");
     }
-    ov::tip("Hold the item, press, the panel closes. Point the controller the way you aim and squeeze a grip: "
-            "the left hand's position for what you hold (left, powers or crossbow) turns so the item points "
-            "straight along your controller, and that item's aim offset goes back to zero. Turning only; "
-            "use the move buttons for position. Gives up after 30 seconds.");
+    ov::tip("Hold the item, press: the panel closes and the left hand and item freeze in place. A beam shows "
+            "where your real controller points. Hold the controller the way that hand or weapon should feel "
+            "natural, then squeeze a grip: the item keeps the angle it had and takes your controller as its new "
+            "anchor. Angles only, not the position. That item's aim offset goes back to 0. 60 s to give up.");
     if (dvr::aim::align_message()[0]) ImGui::TextDisabled("%s", dvr::aim::align_message());
     // Steps in YOUR view: hold a button to repeat. Each press is converted into the palm-frame
     // trim at that instant (MpTrimViewStep), so the hand moves the way the button says.
