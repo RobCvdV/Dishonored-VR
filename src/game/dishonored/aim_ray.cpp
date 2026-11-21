@@ -423,7 +423,7 @@ void tick(bool gameplay, bool projectionWanted) {
                               who ? "Daud" : "Corvo");
                 }
                 const int amode = g_alignMode.load();
-                if (alignAt && now >= alignAt && (amode == 0 || (amode == 5 && g_lockHave))) {
+                if (alignAt && now >= alignAt && amode == 0) {
                     g_alignAtMs.store(0);
                     const float fz[3] = {0, 0, -1};
                     float t[3];
@@ -588,6 +588,47 @@ void tick(bool gameplay, bool projectionWanted) {
         visual_append(out, g_ray, true, true, g_config.distanceM, g_config.sizeDeg * 0.6f);
         out.enabled = true; out.valid = g_lockHave;
         out.generation = g_ray.gen; out.sampleMs = g_ray.sampleMs;
+        // 2026-11-22: the squeeze is solved HERE, beside the lock (the first version solved it in
+        // the offset block and never ran in the tester's run: the dot stayed locked after the grip).
+        const uint64_t at = g_alignAtMs.load();
+        if (at && now >= at && g_lockHave && g_ray.baseOk) {
+            g_alignAtMs.store(0);
+            float t[3];
+            for (int i = 0; i < 3; ++i) t[i] = g_lockP[i] - g_ray.originXr[i];
+            const float tn = std::sqrt(t[0]*t[0] + t[1]*t[1] + t[2]*t[2]);
+            for (int i = 0; i < 3; ++i) t[i] /= (tn > 1e-4f ? tn : 1.0f);
+            auto err = [&](float x, float y) {
+                float v[3] = { g_ray.baseDirXr[0], g_ray.baseDirXr[1], g_ray.baseDirXr[2] };
+                turn_offset_yx(v, g_ray.offRightXr, g_ray.offUpXr, x, y);
+                return v[0]*t[0] + v[1]*t[1] + v[2]*t[2];
+            };
+            float bx = 0, by = 0, best = -2;
+            for (int y = -90; y <= 90; ++y) for (int x = -90; x <= 90; ++x) {
+                const float d = err((float)x, (float)y);
+                if (d > best) { best = d; bx = (float)x; by = (float)y; }
+            }
+            const float cx = bx, cy = by;
+            for (int j = -20; j <= 20; ++j) for (int i = -20; i <= 20; ++i) {
+                const float x = cx + i * 0.05f, y = cy + j * 0.05f, d = err(x, y);
+                if (d > best) { best = d; bx = x; by = y; }
+            }
+            bx = std::round(bx * 10.0f) / 10.0f; by = std::round(by * 10.0f) / 10.0f;
+            const int who = dvr::hands::player_is_daud() ? 1 : 0;
+            const int cat = dvr::hands::aim_item_category(hand);
+            const bool xbowNow = cat == 6;
+            const char* what = "nothing (item unknown)";
+            if (g_config.unifiedAim) { g_config.unifiedXDeg = bx; g_config.unifiedYDeg = by; what = "ONE aim for everything"; }
+            else if (xbowNow) { g_config.xbowXDeg[who] = bx; g_config.xbowYDeg[who] = by; what = "crossbow"; }
+            else if (cat >= 0 && cat < kItemCats) {
+                g_config.itemOwn[who][cat] = true; g_config.itemXDeg[who][cat] = bx; g_config.itemYDeg[who][cat] = by;
+                what = item_cat_key(cat);
+            }
+            const float missDeg = std::acos(best < -1 ? -1 : best > 1 ? 1 : best) * 57.2957795f;
+            _snprintf(g_alignMsg, sizeof(g_alignMsg), "%s's %s aim set: X %+.1f Y %+.1f (residual %.2f deg)",
+                      who ? "Daud" : "Corvo", what, bx, by, missDeg);
+            DVR_INFO("crosshair/align: %s - aimed at the locked dot", g_alignMsg);
+            if (std::strcmp(what, "nothing (item unknown)")) g_alignSave.store(true);
+        }
     } else if (align_armed() || g_alignAtMs.load()) {
         const Ray target = from_pose(hand, sample.aimValid, sample.aimPos, sample.aimQuat,
                                      sample.generation, sample.stampMs, now);
@@ -597,6 +638,15 @@ void tick(bool gameplay, bool projectionWanted) {
         out.enabled = true;
         out.valid = g_ray.ok || target.ok;
         out.generation = g_ray.gen; out.sampleMs = g_ray.sampleMs;
+    }
+    {
+        const uint64_t at = g_alignAtMs.load();
+        if (at && now > at + 1500) {
+            g_alignAtMs.store(0);
+            _snprintf(g_alignMsg, sizeof(g_alignMsg), "adjust could not be applied (mode %d, ray %s, base %d, lock %d) - nothing changed",
+                      g_alignMode.load(), g_ray.why, (int)g_ray.baseOk, (int)g_lockHave);
+            DVR_WARN("crosshair/align: %s", g_alignMsg);
+        }
     }
     dvr::vr::set_aim_visual(out);
     if (std::strcmp(g_lastWhy, g_ray.why)) {
