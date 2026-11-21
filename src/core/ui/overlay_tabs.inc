@@ -410,6 +410,7 @@ static void OvlTabAim()
             _snprintf(rv, sizeof(rv), "%.3f", rc.sizeDeg); ConfigWriteKey("Crosshair", "SizeDeg", rv, "F10 Aim");
             _snprintf(rv, sizeof(rv), "%.2f", rc.otherXDeg); ConfigWriteKey("Crosshair", "OtherItemsX", rv, "F10 Aim");   // VR-189
             _snprintf(rv, sizeof(rv), "%.2f", rc.otherYDeg); ConfigWriteKey("Crosshair", "OtherItemsY", rv, "F10 Aim");
+            ConfigSaveAimOffsets("F10 Aim");   // one aim, crossbow and per-item offsets
             _snprintf(rv, sizeof(rv), "%.2f", rc.xbowXDeg[0]); ConfigWriteKey("Crosshair", "CrossbowX", rv, "F10 Aim");
             _snprintf(rv, sizeof(rv), "%.2f", rc.xbowYDeg[0]); ConfigWriteKey("Crosshair", "CrossbowY", rv, "F10 Aim");
             _snprintf(rv, sizeof(rv), "%.2f", rc.xbowXDeg[1]); ConfigWriteKey("Crosshair", "CrossbowDaudX", rv, "F10 Aim");

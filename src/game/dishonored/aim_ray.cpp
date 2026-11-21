@@ -128,6 +128,8 @@ void configure(const Config& cfg, const char* origin) {
         *o = std::isfinite(*o) ? (*o < -90 ? -90 : *o > 90 ? 90 : *o) : 0;
     for (float* o : { &g_config.xbowXDeg[0], &g_config.xbowYDeg[0], &g_config.xbowXDeg[1], &g_config.xbowYDeg[1] })
         *o = std::isfinite(*o) ? (*o < -90 ? -90 : *o > 90 ? 90 : *o) : 0;
+    for (float* o : { &g_config.unifiedXDeg, &g_config.unifiedYDeg })
+        *o = std::isfinite(*o) ? (*o < -90 ? -90 : *o > 90 ? 90 : *o) : 0;
     for (int w = 0; w < 2; ++w) for (int c = 0; c < kItemCats; ++c)
         for (float* o : { &g_config.itemXDeg[w][c], &g_config.itemYDeg[w][c] })
             *o = std::isfinite(*o) ? (*o < -90 ? -90 : *o > 90 ? 90 : *o) : 0;
@@ -202,7 +204,7 @@ void tick(bool gameplay, bool projectionWanted) {
     // transform and its body mesh is far past the geometry reader's limits, so it
     // will never have a measured axis, and it should still aim where it is pointed.
     bool modelUsed = false;
-    if (g_config.modelRay && g_ray.ok) {
+    if (g_config.modelRay && !g_config.unifiedAim && g_ray.ok) {
         const auto model=dvr::hands::model_ray_snapshot(hand);
         const auto cal=dvr::hands::trim_snapshot(hand);
         dvr::hf::Mat3 rc,g;
@@ -284,7 +286,7 @@ void tick(bool gameplay, bool projectionWanted) {
     // left the carry without a ray (the hold stopped, the throw took the head). So the right hand gets the LEFT
     // hand's ray mirrored: expressed in the left grip's own frame, reflected across its x axis (left and right
     // controllers are mirror images in local coordinates), and placed on the right grip.
-    if (over == 1 && g_config.modelRay && g_ray.ok && !modelUsed) {
+    if (over == 1 && g_config.modelRay && !g_config.unifiedAim && g_ray.ok && !modelUsed) {
         const auto modelL = dvr::hands::model_ray_snapshot(0);
         const auto calL = dvr::hands::trim_snapshot(0), calR = dvr::hands::trim_snapshot(1);
 #if DVR_WITH_OPENXR
@@ -336,7 +338,7 @@ void tick(bool gameplay, bool projectionWanted) {
                     "with ordinary bolts once; no guide is shown until it is measured, "
                     "so it cannot appear in the wrong place and then move)";
     }
-    if (!modelUsed && !g_config.modelRay && g_config.followHandTrim && g_ray.ok) {
+    if (!modelUsed && !g_config.modelRay && !g_config.unifiedAim && g_config.followHandTrim && g_ray.ok) {
         const int h = hand;
         const dvr::hands::TrimSnapshot cal = dvr::hands::trim_snapshot(h);
         if (!cal.ok) {
@@ -411,7 +413,8 @@ void tick(bool gameplay, bool projectionWanted) {
                 if (alignAt && now >= alignAt && g_alignMode.load() == 4) {
                     g_alignAtMs.store(0);   // hand angle: the script lane applies it (g_mpFreezeGrab)
                     const int who = dvr::hands::player_is_daud() ? 1 : 0;
-                    if (xbow) { g_config.xbowXDeg[who] = g_config.xbowYDeg[who] = 0; }
+                    if (g_config.unifiedAim) {}   // the one aim stays; only the hand turned
+                    else if (xbow) { g_config.xbowXDeg[who] = g_config.xbowYDeg[who] = 0; }
                     else if (cat >= 0 && cat < kItemCats) {
                         g_config.itemOwn[who][cat] = true; g_config.itemXDeg[who][cat] = g_config.itemYDeg[who][cat] = 0;
                     }
@@ -448,19 +451,25 @@ void tick(bool gameplay, bool projectionWanted) {
                     }
                     const float missDeg = std::acos(best < -1 ? -1 : best > 1 ? 1 : best) * 57.2957795f;
                     bx = std::round(bx * 10.0f) / 10.0f; by = std::round(by * 10.0f) / 10.0f;
-                    if (xbow) { g_config.xbowXDeg[who] = bx; g_config.xbowYDeg[who] = by; }
+                    if (g_config.unifiedAim) { g_config.unifiedXDeg = bx; g_config.unifiedYDeg = by; }
+                    else if (xbow) { g_config.xbowXDeg[who] = bx; g_config.xbowYDeg[who] = by; }
                     else if (cat >= 0 && cat < kItemCats) {
                         g_config.itemOwn[who][cat] = true;
                         g_config.itemXDeg[who][cat] = bx; g_config.itemYDeg[who][cat] = by;
                     }
-                    const char* what = xbow ? "crossbow" : (cat >= 0 && cat < kItemCats) ? item_cat_key(cat) : "nothing (item unknown)";
+                    const char* what = g_config.unifiedAim ? "ONE aim for everything" : xbow ? "crossbow" :
+                                       (cat >= 0 && cat < kItemCats) ? item_cat_key(cat) : "nothing (item unknown)";
                     _snprintf(g_alignMsg, sizeof(g_alignMsg), "%s's %s aligned: X %+.1f Y %+.1f (residual %.2f deg)",
                               who ? "Daud" : "Corvo", what, bx, by, missDeg);
                     DVR_INFO("crosshair/align: %s - the dot now lies on the controller's own pointing axis", g_alignMsg);
-                    if (xbow || (cat >= 0 && cat < kItemCats)) g_alignSave.store(true);
+                    if (g_config.unifiedAim || xbow || (cat >= 0 && cat < kItemCats)) g_alignSave.store(true);
                 }
                 own = cat >= 0 && cat < kItemCats && g_config.itemOwn[who][cat];
-                if (own) {
+                if (g_config.unifiedAim) {
+                    // ONE aim: the controller's axis and the one offset, nothing per item.
+                    turn_offset_yx(g_ray.dirXr, g_ray.offRightXr, g_ray.offUpXr,
+                                   g_config.unifiedXDeg, g_config.unifiedYDeg);
+                } else if (own) {
                     // This item's own offset, for this character, instead of the
                     // other-items one. Y then X, so X stays sideways (the crossbow's rule).
                     turn_offset_yx(g_ray.dirXr, g_ray.offRightXr, g_ray.offUpXr,
@@ -471,7 +480,7 @@ void tick(bool gameplay, bool projectionWanted) {
                 }
                 // The crossbow's own offset, per character. The bolt is launched at the
                 // dot, so turning the ray here moves both.
-                if (xbow && (g_config.xbowXDeg[who] != 0 || g_config.xbowYDeg[who] != 0)) {
+                if (!g_config.unifiedAim && xbow && (g_config.xbowXDeg[who] != 0 || g_config.xbowYDeg[who] != 0)) {
                     turn_offset_yx(g_ray.dirXr, g_ray.offRightXr, g_ray.offUpXr, g_config.xbowXDeg[who], g_config.xbowYDeg[who]);
                     xbowUsed = 1 + who;
                 }
@@ -792,6 +801,17 @@ bool draw_reticle_ui() {
             if (dvr::ovl::button(lr)) { cfg.xbowXDeg[c] = cfg.xbowYDeg[c] = 0; changed = true; }
             ImGui::PopID();
         }
+    }
+    ImGui::SeparatorText("One aim for everything");
+    changed |= ov::checkbox("Use ONE aim for all weapons and powers", &cfg.unifiedAim);
+    ov::tip("Every weapon, power and gadget, for Corvo and Daud, aims along your controller's own pointing "
+            "direction plus the one offset below. Overrides the crossbow and per-item offsets (they are kept "
+            "for when this is off). Then angle each hand or weapon to match with F10 Hands > ADJUST HAND ANGLE.");
+    if (cfg.unifiedAim) {
+        changed |= ov::slider_float("One aim X (deg)", &cfg.unifiedXDeg, -90.0f, 90.0f, "%+.1f");
+        changed |= ov::slider_float("One aim Y (deg)", &cfg.unifiedYDeg, -90.0f, 90.0f, "%+.1f");
+        if (ov::button("Back to the controller's own aim (0, 0)")) { cfg.unifiedXDeg = cfg.unifiedYDeg = 0; changed = true; }
+        ImGui::TextDisabled("ADJUST AIM above now tunes this one aim.");
     }
     // Per item, per character: an item with "own aim" ticked uses its own offset
     // instead of the other-items one above.

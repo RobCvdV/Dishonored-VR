@@ -2426,6 +2426,9 @@ static void LoadConfig()
         crosshair.rgb[2] = GetPrivateProfileIntA("Crosshair", "ColorB", 255, ini);
         crosshair.otherXDeg = IniFloat(ini, "Crosshair", "OtherItemsX", 0.0f);   // VR-189: the tester's tuned position
         crosshair.otherYDeg = IniFloat(ini, "Crosshair", "OtherItemsY", -48.0f);
+        crosshair.unifiedAim  = GetPrivateProfileIntA("Crosshair", "OneAim", 0, ini) != 0;
+        crosshair.unifiedXDeg = IniFloat(ini, "Crosshair", "OneAimX", 0.0f);
+        crosshair.unifiedYDeg = IniFloat(ini, "Crosshair", "OneAimY", 0.0f);
         crosshair.xbowXDeg[0] = IniFloat(ini, "Crosshair", "CrossbowX", 0.0f);
         crosshair.xbowYDeg[0] = IniFloat(ini, "Crosshair", "CrossbowY", 0.0f);
         crosshair.xbowXDeg[1] = IniFloat(ini, "Crosshair", "CrossbowDaudX", 0.0f);
@@ -4192,6 +4195,9 @@ static void ConfigWriteKey(const char* section, const char* key, const char* val
 static void ConfigSaveAimOffsets(const char* who)
 {
     const auto rc = dvr::aim::config(); char rv[32];
+    ConfigWriteKey("Crosshair", "OneAim", rc.unifiedAim ? "1" : "0", who);
+    _snprintf(rv, sizeof(rv), "%.2f", rc.unifiedXDeg); ConfigWriteKey("Crosshair", "OneAimX", rv, who);
+    _snprintf(rv, sizeof(rv), "%.2f", rc.unifiedYDeg); ConfigWriteKey("Crosshair", "OneAimY", rv, who);
     _snprintf(rv, sizeof(rv), "%.2f", rc.xbowXDeg[0]); ConfigWriteKey("Crosshair", "CrossbowX", rv, who);
     _snprintf(rv, sizeof(rv), "%.2f", rc.xbowYDeg[0]); ConfigWriteKey("Crosshair", "CrossbowY", rv, who);
     _snprintf(rv, sizeof(rv), "%.2f", rc.xbowXDeg[1]); ConfigWriteKey("Crosshair", "CrossbowDaudX", rv, who);
@@ -4849,6 +4855,9 @@ static void OverlaySaveDefaults()
         for (int i = 0; i < 3; ++i) { _snprintf(v, 64, "%d", crosshair.rgb[i]); WritePrivateProfileStringA("Crosshair", rgbKeys[i], v, ini); }
         _snprintf(v, 64, "%.2f", crosshair.otherXDeg); WritePrivateProfileStringA("Crosshair", "OtherItemsX", v, ini);
         _snprintf(v, 64, "%.2f", crosshair.otherYDeg); WritePrivateProfileStringA("Crosshair", "OtherItemsY", v, ini);
+        WritePrivateProfileStringA("Crosshair", "OneAim", crosshair.unifiedAim ? "1" : "0", ini);
+        _snprintf(v, 64, "%.2f", crosshair.unifiedXDeg); WritePrivateProfileStringA("Crosshair", "OneAimX", v, ini);
+        _snprintf(v, 64, "%.2f", crosshair.unifiedYDeg); WritePrivateProfileStringA("Crosshair", "OneAimY", v, ini);
         _snprintf(v, 64, "%.2f", crosshair.xbowXDeg[0]); WritePrivateProfileStringA("Crosshair", "CrossbowX", v, ini);
         _snprintf(v, 64, "%.2f", crosshair.xbowYDeg[0]); WritePrivateProfileStringA("Crosshair", "CrossbowY", v, ini);
         _snprintf(v, 64, "%.2f", crosshair.xbowXDeg[1]); WritePrivateProfileStringA("Crosshair", "CrossbowDaudX", v, ini);

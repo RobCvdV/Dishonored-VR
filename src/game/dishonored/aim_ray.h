@@ -203,7 +203,12 @@ struct Config { bool dot = false, laser = false; int hand = 0; float distanceM =
                 float xbowXDeg[2] = {0.0f, 0.0f}, xbowYDeg[2] = {0.0f, 0.0f};
                 // Per-item aim offsets, per character ([who][ItemCat]). An item whose
                 // `own` flag is off keeps the other-items offset (the pistol: none).
-                bool itemOwn[2][6] = {}; float itemXDeg[2][6] = {}, itemYDeg[2][6] = {}; };
+                bool itemOwn[2][6] = {}; float itemXDeg[2][6] = {}, itemYDeg[2][6] = {};
+                // 2026-11-22 ONE AIM FOR EVERYTHING (the tester's design): the controller's own
+                // pointing axis, turned by one offset, for every weapon and power and both
+                // characters. Overrides the measured model axis and every per-item offset; the
+                // hands are then angled to match it (F10 Hands, ADJUST HAND ANGLE).
+                bool unifiedAim = false; float unifiedXDeg = 0.0f, unifiedYDeg = 0.0f; };
 // The per-item categories, in ini/UI order. The crossbow (6) has its own keys above.
 enum ItemCat { kItemPistol = 0, kItemGrenade, kItemGadget, kItemHeart, kItemPower, kItemEmpty, kItemCats };
 inline const char* item_cat_key(int c) {
