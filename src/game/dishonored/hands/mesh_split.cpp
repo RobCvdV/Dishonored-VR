@@ -4982,7 +4982,9 @@ static void MpTrimCapture(MpTrimSet& s)
         for (int h = 0; h < 2; ++h) { s.T[h][a] = g_mpTrimT[h][a]; s.R[h][a] = g_mpTrimR[h][a]; }
         s.PT[a] = g_mpTrimPT[a]; s.PR[a] = g_mpTrimPR[a];
         s.XT[a] = g_mpTrimXT[a]; s.XR[a] = g_mpTrimXR[a];
+        for (int k = 0; k < kMpItemSlots; ++k) { s.IT[k][a] = g_mpTrimIT[k][a]; s.IR[k][a] = g_mpTrimIR[k][a]; }
     }
+    for (int k = 0; k < kMpItemSlots; ++k) s.IOn[k] = g_mpTrimIOn[k];
 }
 static void MpTrimApply(const MpTrimSet& s)
 {
@@ -4990,7 +4992,15 @@ static void MpTrimApply(const MpTrimSet& s)
         for (int h = 0; h < 2; ++h) { g_mpTrimT[h][a] = s.T[h][a]; g_mpTrimR[h][a] = s.R[h][a]; }
         g_mpTrimPT[a] = s.PT[a]; g_mpTrimPR[a] = s.PR[a];
         g_mpTrimXT[a] = s.XT[a]; g_mpTrimXR[a] = s.XR[a];
+        for (int k = 0; k < kMpItemSlots; ++k) { g_mpTrimIT[k][a] = s.IT[k][a]; g_mpTrimIR[k][a] = s.IR[k][a]; }
     }
+    for (int k = 0; k < kMpItemSlots; ++k) g_mpTrimIOn[k] = s.IOn[k];
+}
+static void MpTrimItemOnSave(int k, const char* who)
+{
+    char key[48];
+    _snprintf(key, sizeof(key), "Trim%sI%sOn", g_mpTrimWho ? "Daud" : "", kMpItemKey[k]);
+    ConfigWriteKey("Hands", key, g_mpTrimIOn[k] ? "1" : "0", who);
 }
 static void MpTrimSave(const char* pre, const float* T, const float* R, const char* who)
 {
@@ -5050,6 +5060,12 @@ static void MpCalibTick(void)
     {
         float r[3];
         if (dvr::aim::take_hand_align(r)) {   // the left hand's ACTIVE position (left, powers or crossbow)
+            const int k = MpItemSlotNow();
+            if (!MpBowTrimActive(0) && !MpPowerTrimActive(0) && k >= 0 && !g_mpTrimIOn[k]) {
+                for (int a = 0; a < 3; ++a) { g_mpTrimIT[k][a] = g_mpTrimT[0][a]; g_mpTrimIR[k][a] = g_mpTrimR[0][a]; }
+                g_mpTrimIOn[k] = true;   // "override for each": the align gives this item its own position
+                MpTrimItemOnSave(k, "the hand align");
+            }
             float* R = MpTrimRFor(0);
             for (int a = 0; a < 3; ++a) {
                 const float v = r[a] > kMpTrimRotLimit ? kMpTrimRotLimit : r[a] < -kMpTrimRotLimit ? -kMpTrimRotLimit : r[a];
@@ -5145,13 +5161,14 @@ static void MpCalibTick(void)
     // of item has to republish it or the reticle would keep the other trim.
     {
         static int was = -2;
-        const int now = MpBowTrimActive(0) ? 2 : MpPowerTrimActive(0) ? 1 : 0;
+        const int now = MpBowTrimActive(0) ? 2 : MpPowerTrimActive(0) ? 1 :
+                        MpItemTrimActive(0) >= 0 ? 3 + MpItemTrimActive(0) : 0;
         if (now != was) {
             if (was != -2 || now)
                 Log("ms/palette/power: the left hand %s - it uses the %s trim, translation "
                     "(%+.1f %+.1f %+.1f) mm rotation (%+.2f %+.2f %+.2f) deg (held=%ld, [Hands] PowerTrim=%d)",
-                    now == 2 ? "holds the CROSSBOW" : now ? "holds a POWER" : "holds no power or crossbow",
-                    now == 2 ? "CROSSBOW" : now ? "POWERS" : "LEFT",
+                    now >= 3 ? "holds an item with its own position" : now == 2 ? "holds the CROSSBOW" : now ? "holds a POWER" : "holds no power or crossbow",
+                    now >= 3 ? kMpItemName[now - 3] : now == 2 ? "CROSSBOW" : now ? "POWERS" : "LEFT",
                     (double)(MpTrimTFor(0)[0]*1000.0f), (double)(MpTrimTFor(0)[1]*1000.0f),
                     (double)(MpTrimTFor(0)[2]*1000.0f),
                     (double)MpTrimRFor(0)[0], (double)MpTrimRFor(0)[1], (double)MpTrimRFor(0)[2],
@@ -5326,7 +5343,9 @@ static void MpTrimPanel()
     // Which trim the buttons edit. Until one is picked it follows the left hand's item, so
     // opening the panel with a power out edits the powers position, as the numpad does.
     static int picked = -1;
-    const int inUse = MpBowTrimActive(0) ? 3 : MpPowerTrimActive(0) ? 2 : 0;
+    const int itemNow = MpItemSlotNow();
+    const int inUse = MpBowTrimActive(0) ? 3 : MpPowerTrimActive(0) ? 2 :
+                      (itemNow >= 0 && g_mpTrimIOn[itemNow]) ? 4 + itemNow : 0;
     const int edit = picked < 0 ? inUse : picked;
     static const char* const kWhich[4] = { "Left", "Right", "Left, powers", "Left, crossbow" };
     static const char* const kWhichTip[4] = {
@@ -5344,11 +5363,40 @@ static void MpTrimPanel()
         if (dvr::ovl::radio_button(lbl, edit == i)) picked = i;
         ov::tip(kWhichTip[i]);
     }
+    // Per-item left-hand positions, optional (unticked = uses Left).
+    ImGui::TextDisabled("Left hand, per item:");
+    for (int k = 0; k < kMpItemSlots; ++k) {
+        ImGui::SameLine();
+        char lbl[48];
+        _snprintf(lbl, sizeof(lbl), "%s%s%s##mptrimi%d", kMpItemName[k], g_mpTrimIOn[k] ? "" : " (uses Left)",
+                  (k == itemNow) ? " <-" : "", k);
+        lbl[sizeof(lbl) - 1] = 0;
+        if (dvr::ovl::radio_button(lbl, edit == 4 + k)) picked = 4 + k;
+    }
     const int e = (edit == 2 && !g_mpPowTrimOn) ? 0 : edit;
     const int hand = (e == 1) ? 1 : 0;
-    float* T = (e == 3) ? g_mpTrimXT : (e == 2) ? g_mpTrimPT : g_mpTrimT[hand];
-    float* R = (e == 3) ? g_mpTrimXR : (e == 2) ? g_mpTrimPR : g_mpTrimR[hand];
-    const char* pre = (e == 3) ? "LX" : (e == 2) ? "LP" : (hand ? "R" : "L");
+    const int ik = e >= 4 ? e - 4 : -1;
+    char ipre[16] = "";
+    if (ik >= 0) { _snprintf(ipre, sizeof(ipre), "I%s", kMpItemKey[ik]); ipre[15] = 0; }
+    float* T = ik >= 0 ? g_mpTrimIT[ik] : (e == 3) ? g_mpTrimXT : (e == 2) ? g_mpTrimPT : g_mpTrimT[hand];
+    float* R = ik >= 0 ? g_mpTrimIR[ik] : (e == 3) ? g_mpTrimXR : (e == 2) ? g_mpTrimPR : g_mpTrimR[hand];
+    const char* pre = ik >= 0 ? ipre : (e == 3) ? "LX" : (e == 2) ? "LP" : (hand ? "R" : "L");
+    if (ik >= 0) {
+        bool on = g_mpTrimIOn[ik];
+        char cl[64]; _snprintf(cl, sizeof(cl), "Own position for %s", kMpItemName[ik]);
+        if (dvr::ovl::checkbox(cl, &on)) {
+            if (on && !g_mpTrimIOn[ik]) {   // start from the Left position
+                for (int a = 0; a < 3; ++a) { T[a] = g_mpTrimT[0][a]; R[a] = g_mpTrimR[0][a]; }
+                MpTrimSave(pre, T, R, "F10 Hands");
+            }
+            g_mpTrimIOn[ik] = on;
+            MpTrimItemOnSave(ik, "F10 Hands");
+            MpTrimCapture(g_mpTrimSets[g_mpTrimWho]);
+            MpPublishHandCal(0);
+        }
+        ov::tip("Off: this item uses the Left position. On: its own, starting from Left.");
+        if (!g_mpTrimIOn[ik]) ImGui::TextDisabled("uses the Left position - tick to give it its own");
+    }
     if (e == 3 && inUse != 3)
         ImGui::TextDisabled("applies while the crossbow is in the left hand (it is not now) - equip it to see it");
     ImGui::TextDisabled("Editing %s's hand positions (each character keeps their own).",
@@ -5389,6 +5437,8 @@ static void MpTrimPanel()
         { "turn",  "roll left", "roll right", true, 2 } };
     static const char* lastWhy = "";
     bool changed = false;
+    const bool rowsOff = ik >= 0 && !g_mpTrimIOn[ik];
+    if (rowsOff) ImGui::BeginDisabled();
     ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
     auto drawRow = [&](int r) {
         const Row& row = kRows[r];
@@ -5409,6 +5459,7 @@ static void MpTrimPanel()
     drawRow(0); drawRow(1); drawRow(3);
     if (moreAdjustments) { drawRow(2); drawRow(4); drawRow(5); }
     ImGui::PopItemFlag();
+    if (rowsOff) ImGui::EndDisabled();
     if (changed) {
         MpPublishHandCal(hand);   // the reticle rides the trim, so the aim lane needs it now
         MpTrimSave(pre, T, R, "F10 Hands");
@@ -5419,13 +5470,13 @@ static void MpTrimPanel()
     }
     if (strcmp(lastWhy, "ok") && lastWhy[0]) ImGui::TextDisabled("last step refused: %s", lastWhy);
 
-    if ((e == 2 || e == 3) && dvr::ovl::button("Start from the left hand's position")) {
+    if ((e == 2 || e == 3 || (ik >= 0 && g_mpTrimIOn[ik])) && dvr::ovl::button("Start from the left hand's position")) {
         for (int a = 0; a < 3; ++a) { T[a] = g_mpTrimT[0][a]; R[a] = g_mpTrimR[0][a]; }
         MpTrimSave(pre, T, R, "F10 Hands");
         MpPublishHandCal(0);
         Log("ms/palette/adjust: F10 copied the left trim into the %s trim", e == 3 ? "crossbow" : "powers");
     }
-    if (e == 2 || e == 3) ov::tip("Copies the normal left-hand position into this position.");
+    if (e == 2 || e == 3 || ik >= 0) ov::tip("Copies the normal left-hand position into this position.");
     // 2026-11-19: no way back after tuning. Restore THIS position (left, right or
     // powers) to the shipped default ini values, behind a confirm.
     {
@@ -5437,16 +5488,18 @@ static void MpTrimPanel()
                                            { -36.09f, 72.42f, 17.27f },
                                            { 9.28f, -11.20f, -8.36f },
                                            { 5.55f, 7.52f, -1.20f } };
-        char rl[64]; _snprintf(rl, sizeof(rl), "Reset %s position to default##mptrimreset", kWhich[e]);
+        const int de = e >= 4 ? 0 : e;     // an item resets to the Left default
+        const char* wname = e >= 4 ? kMpItemName[e - 4] : kWhich[e];
+        char rl[64]; _snprintf(rl, sizeof(rl), "Reset %s position to default##mptrimreset", wname);
         if (dvr::ovl::button(rl)) ImGui::OpenPopup("Reset hand position?##mptrim");
         ov::tip("Puts only this hand position back to the shipped default. The other positions are kept.");
         if (ImGui::BeginPopupModal("Reset hand position?##mptrim", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::Text("Reset the %s position to the shipped default?", kWhich[e]);
+            ImGui::Text("Reset the %s position to the shipped default?", wname);
             if (dvr::ovl::button("Reset")) {
-                for (int a = 0; a < 3; ++a) { T[a] = kDefT[e][a]; R[a] = kDefR[e][a]; }
+                for (int a = 0; a < 3; ++a) { T[a] = kDefT[de][a]; R[a] = kDefR[de][a]; }
                 MpTrimSave(pre, T, R, "F10 Hands reset");
                 MpPublishHandCal(hand);
-                Log("ms/palette/adjust: F10 reset the %s trim to the shipped default", kWhich[e]);
+                Log("ms/palette/adjust: F10 reset the %s trim to the shipped default", wname);
                 ImGui::CloseCurrentPopup();
             }
             ImGui::SameLine();

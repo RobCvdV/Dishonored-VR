@@ -3564,6 +3564,19 @@ static void LoadConfig()
             g_mpTrimXT[a] = Fin::ok(t) ? (t > kMpTrimPosLimit ? kMpTrimPosLimit : t < -kMpTrimPosLimit ? -kMpTrimPosLimit : t) : g_mpTrimT[0][a];
             g_mpTrimXR[a] = Fin::ok(r) ? (r > kMpTrimRotLimit ? kMpTrimRotLimit : r < -kMpTrimRotLimit ? -kMpTrimRotLimit : r) : g_mpTrimR[0][a];
         }
+        for (int k = 0; k < kMpItemSlots; ++k) {   // per-item left positions (Corvo): own flag + values
+            char kk[48];
+            _snprintf(kk, sizeof(kk), "TrimI%sOn", kMpItemKey[k]);
+            g_mpTrimIOn[k] = GetPrivateProfileIntA("Hands", kk, 0, ini) != 0;
+            for (int a = 0; a < 3; a++) {
+                _snprintf(kk, sizeof(kk), "TrimI%sT%s", kMpItemKey[k], axn[a]);
+                const float t = IniFloat(ini, "Hands", kk, g_mpTrimT[0][a]);
+                _snprintf(kk, sizeof(kk), "TrimI%sR%s", kMpItemKey[k], axn[a]);
+                const float r = IniFloat(ini, "Hands", kk, g_mpTrimR[0][a]);
+                g_mpTrimIT[k][a] = Fin::ok(t) ? (t > kMpTrimPosLimit ? kMpTrimPosLimit : t < -kMpTrimPosLimit ? -kMpTrimPosLimit : t) : g_mpTrimT[0][a];
+                g_mpTrimIR[k][a] = Fin::ok(r) ? (r > kMpTrimRotLimit ? kMpTrimRotLimit : r < -kMpTrimRotLimit ? -kMpTrimRotLimit : r) : g_mpTrimR[0][a];
+            }
+        }
         // Per character: the values above are Corvo's. Daud's set comes from TrimDaud*
         // keys, each seeded from Corvo's value when absent (mesh_split state, MpTrimSet).
         MpTrimCapture(g_mpTrimSets[0]);
@@ -3588,6 +3601,19 @@ static void LoadConfig()
                 const float r = IniFloat(ini, "Hands", k, 9999.0f);
                 if (Fin::ok(t) && t < 9000.0f) { *T = t > kMpTrimPosLimit ? kMpTrimPosLimit : t < -kMpTrimPosLimit ? -kMpTrimPosLimit : t; ++found; }
                 if (Fin::ok(r) && r < 9000.0f) { *R = r > kMpTrimRotLimit ? kMpTrimRotLimit : r < -kMpTrimRotLimit ? -kMpTrimRotLimit : r; ++found; }
+            }
+            for (int k = 0; k < kMpItemSlots; ++k) {   // Daud's per-item positions, seeded from DAUD's left
+                char kk[48];
+                _snprintf(kk, sizeof(kk), "TrimDaudI%sOn", kMpItemKey[k]);
+                d.IOn[k] = GetPrivateProfileIntA("Hands", kk, 0, ini) != 0;
+                for (int a = 0; a < 3; a++) {
+                    _snprintf(kk, sizeof(kk), "TrimDaudI%sT%s", kMpItemKey[k], axn[a]);
+                    const float t = IniFloat(ini, "Hands", kk, d.T[0][a]);
+                    _snprintf(kk, sizeof(kk), "TrimDaudI%sR%s", kMpItemKey[k], axn[a]);
+                    const float r = IniFloat(ini, "Hands", kk, d.R[0][a]);
+                    d.IT[k][a] = Fin::ok(t) ? (t > kMpTrimPosLimit ? kMpTrimPosLimit : t < -kMpTrimPosLimit ? -kMpTrimPosLimit : t) : d.T[0][a];
+                    d.IR[k][a] = Fin::ok(r) ? (r > kMpTrimRotLimit ? kMpTrimRotLimit : r < -kMpTrimRotLimit ? -kMpTrimRotLimit : r) : d.R[0][a];
+                }
             }
             if (g_mpTrimWho == 1) MpTrimApply(d);   // a reload while playing Daud keeps Daud's set live
             Log("config: Daud's hand positions %s (TrimDaudL/R/LP/LX*, %d of 24 values stored)",
@@ -4511,6 +4537,20 @@ static void OverlaySaveDefaults()
                     _snprintf(key, sizeof(key), "Trim%s%sR%s", chr, sfx, ax[a]);
                     _snprintf(v, 64, "%.2f", h == 3 ? s.XR[a] : h == 2 ? s.PR[a] : s.R[h][a]);
                     WritePrivateProfileStringA("Hands", key, v, ini);
+                }
+            }
+        }
+        for (int w = 0; w < 2; w++) {   // per-item left positions, both characters
+            const MpTrimSet& s = g_mpTrimSets[w];
+            for (int k = 0; k < kMpItemSlots; ++k) {
+                char key[48];
+                _snprintf(key, sizeof(key), "Trim%sI%sOn", w ? "Daud" : "", kMpItemKey[k]);
+                WritePrivateProfileStringA("Hands", key, s.IOn[k] ? "1" : "0", ini);
+                for (int a = 0; a < 3; a++) {
+                    _snprintf(key, sizeof(key), "Trim%sI%sT%s", w ? "Daud" : "", kMpItemKey[k], ax[a]);
+                    _snprintf(v, 64, "%.4f", s.IT[k][a]); WritePrivateProfileStringA("Hands", key, v, ini);
+                    _snprintf(key, sizeof(key), "Trim%sI%sR%s", w ? "Daud" : "", kMpItemKey[k], ax[a]);
+                    _snprintf(v, 64, "%.2f", s.IR[k][a]); WritePrivateProfileStringA("Hands", key, v, ini);
                 }
             }
         }

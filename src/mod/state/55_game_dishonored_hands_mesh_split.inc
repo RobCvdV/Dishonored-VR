@@ -792,11 +792,24 @@ static float    g_mpTrimPR[3] = { 0.0f, 0.0f, 0.0f };   // degrees, XYZ
 static float    g_mpTrimXT[3] = { 0.0f, 0.0f, 0.0f };
 static float    g_mpTrimXR[3] = { 0.0f, 0.0f, 0.0f };
 static volatile LONG g_mpLeftXbow = 0;                    // the left hand holds the crossbow (script lane)
+// PER-ITEM LEFT-HAND POSITIONS (2026-11-21, the tester: "override for each"). Optional: an item
+// whose `own` flag is off uses the Left position. Slots: pistol, grenade, gadget, heart, empty hand
+// (powers and the crossbow keep their own LP / LX positions above). [Hands] TrimI<Name>On/T*/R*.
+static const int kMpItemSlots = 5;
+static const char* const kMpItemKey[kMpItemSlots]  = { "Pistol", "Grenade", "Gadget", "Heart", "Empty" };
+static const char* const kMpItemName[kMpItemSlots] = { "pistol", "grenades", "gadgets", "Heart", "empty hand" };
+static float    g_mpTrimIT[kMpItemSlots][3] = {};
+static float    g_mpTrimIR[kMpItemSlots][3] = {};
+static bool     g_mpTrimIOn[kMpItemSlots] = {};
+static volatile LONG g_mpLeftCat = -1;                    // dvr::aim::ItemCat of the left hand (script lane)
+// ItemCat (0 pistol, 1 grenade, 2 gadget, 3 heart, 4 power, 5 empty, 6 crossbow) -> item slot, or -1.
+static inline int MpItemSlotForCat(LONG c) { return c >= 0 && c <= 3 ? (int)c : c == 5 ? 4 : -1; }
+static inline int MpItemSlotNow() { return MpItemSlotForCat(g_mpLeftCat); }
 // PER CHARACTER (2026-11-19). The live trims above are the CURRENT character's. Daud's
 // hands are a different mesh on a hands-only rig, so Corvo's tuning skews them; each
 // keeps a set ([Hands] Trim<L|R|LP>* for Corvo, TrimDaud<L|R|LP>* for Daud, seeded from
 // Corvo's when absent). The set is swapped on the script lane when the pawn changes.
-struct MpTrimSet { float T[2][3], R[2][3], PT[3], PR[3], XT[3], XR[3]; };
+struct MpTrimSet { float T[2][3], R[2][3], PT[3], PR[3], XT[3], XR[3]; float IT[5][3], IR[5][3]; bool IOn[5]; };
 static MpTrimSet g_mpTrimSets[2] = {};
 static int       g_mpTrimWho = 0;                          // whose set is live
 static void MpTrimCapture(MpTrimSet& s);                   // mesh_split.cpp
@@ -814,10 +827,30 @@ static inline bool MpPowerTrimActive(int hand)
 }
 // The trim that applies to this hand NOW: the powers trim for a left hand holding a power.
 static inline bool MpBowTrimActive(int hand) { return hand == 0 && g_mpLeftXbow != 0; }
-static inline float* MpTrimTFor(int hand) { return MpBowTrimActive(hand) ? g_mpTrimXT : MpPowerTrimActive(hand) ? g_mpTrimPT : g_mpTrimT[hand]; }
-static inline float* MpTrimRFor(int hand) { return MpBowTrimActive(hand) ? g_mpTrimXR : MpPowerTrimActive(hand) ? g_mpTrimPR : g_mpTrimR[hand]; }
-// The ini key part for the trim this hand uses now: "R", "LX" (crossbow), "LP" (power) or "L".
-static inline const char* MpTrimPre(int hand) { return hand ? "R" : MpBowTrimActive(0) ? "LX" : MpPowerTrimActive(0) ? "LP" : "L"; }
+// An item with its own left-hand position (and not the crossbow or a power): its slot, else -1.
+static inline int MpItemTrimActive(int hand)
+{
+    if (hand != 0 || MpBowTrimActive(0) || MpPowerTrimActive(0)) return -1;
+    const int k = MpItemSlotNow();
+    return (k >= 0 && g_mpTrimIOn[k]) ? k : -1;
+}
+static inline float* MpTrimTFor(int hand) {
+    const int k = MpItemTrimActive(hand);
+    return MpBowTrimActive(hand) ? g_mpTrimXT : k >= 0 ? g_mpTrimIT[k] : MpPowerTrimActive(hand) ? g_mpTrimPT : g_mpTrimT[hand];
+}
+static inline float* MpTrimRFor(int hand) {
+    const int k = MpItemTrimActive(hand);
+    return MpBowTrimActive(hand) ? g_mpTrimXR : k >= 0 ? g_mpTrimIR[k] : MpPowerTrimActive(hand) ? g_mpTrimPR : g_mpTrimR[hand];
+}
+// The ini key part for the trim this hand uses now: "R", "LX", "I<item>", "LP" or "L".
+static inline const char* MpTrimPre(int hand) {
+    static char buf[16];
+    if (hand) return "R";
+    if (MpBowTrimActive(0)) return "LX";
+    const int k = MpItemTrimActive(0);
+    if (k >= 0) { _snprintf(buf, sizeof(buf), "I%s", kMpItemKey[k]); buf[15] = 0; return buf; }
+    return MpPowerTrimActive(0) ? "LP" : "L";
+}
 // Where the old bound sat. Crossing it is worth one rate-limited NOTICE and is not
 // an error: a large trim is retained, not refused.
 static const float kMpTrimRotNotice = 45.0f;
