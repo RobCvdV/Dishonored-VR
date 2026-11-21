@@ -38,6 +38,12 @@ const char* g_followWhy = g_config.modelRay ? "model geometry overrides trim tra
 bool        g_followUsed = false;
 uint32_t    g_followRev = 0;
 bool        g_modelRayUsed = false;   // the measured axis supplied this frame's ray
+// 2026-11-21 ALIGN: "this item aims where my controller points". The tester could not tune
+// each item by eye with the panel in the way; one request captures the controller's own
+// pointing axis after a countdown and solves this item's offset so the dot lies on it.
+std::atomic<uint64_t> g_alignAtMs{0};
+std::atomic<bool>     g_alignSave{false};
+char                  g_alignMsg[192] = "";
 void log_status() {
     const auto s = dvr::vr::aim_visual_stats();
     const auto c = dvr::vr::control_dot_stats();
@@ -67,6 +73,13 @@ bool model_ray_requested() { return g_modelRequested.load(); }
 FireFrame fire_frame() { std::lock_guard<std::mutex> lock(g_fireMutex); return g_fireFrame; }
 Ray ray() { return fire_frame().ray; }
 void request_fire_ray(bool enabled) { g_fireRequested.store(enabled); }
+void request_align(uint32_t delayMs) {
+    g_alignAtMs.store(GetTickCount64() + delayMs);
+    _snprintf(g_alignMsg, sizeof(g_alignMsg), "point the controller... (%u s)", delayMs / 1000);
+}
+bool align_pending() { return g_alignAtMs.load() != 0; }
+bool take_align_save() { return g_alignSave.exchange(false); }
+const char* align_message() { return g_alignMsg; }
 void request_blink_ray(bool enabled) { g_blinkRequested.store(enabled); }
 void request_interact_ray(bool enabled) { g_interactRequested.store(enabled); }
 void request_throw_ray(bool enabled) { g_throwRequested.store(enabled); }
@@ -298,7 +311,7 @@ void tick(bool gameplay, bool projectionWanted) {
         const float xbX = g_config.xbowXDeg[who], xbY = g_config.xbowYDeg[who];
         int xbowUsed = 0;
         const int cat = dvr::hands::aim_item_category(hand);
-        const bool own = cat >= 0 && cat < kItemCats && g_config.itemOwn[who][cat];
+        bool own = cat >= 0 && cat < kItemCats && g_config.itemOwn[who][cat];
         const bool want = g_config.otherXDeg != 0 || g_config.otherYDeg != 0;
         bool used = false;
         g_ray.baseOk = false;
@@ -312,6 +325,42 @@ void tick(bool gameplay, bool projectionWanted) {
                 dvr::xrmath::quat_rotate(q[0], q[1], q[2], q[3], ay, g_ray.offUpXr);
                 for (int i = 0; i < 3; ++i) g_ray.baseDirXr[i] = g_ray.dirXr[i];
                 g_ray.baseOk = true;   // published whether or not the offset applies (the carry hold uses it)
+                const uint64_t alignAt = g_alignAtMs.load();
+                if (alignAt && now >= alignAt) {
+                    g_alignAtMs.store(0);
+                    const float fz[3] = {0, 0, -1};
+                    float t[3];
+                    dvr::xrmath::quat_rotate(q[0], q[1], q[2], q[3], fz, t);   // where the controller points
+                    // Solve X/Y so that turn_offset_yx(base) lands on t: coarse grid, then a fine one.
+                    auto err = [&](float x, float y) {
+                        float v[3] = { g_ray.baseDirXr[0], g_ray.baseDirXr[1], g_ray.baseDirXr[2] };
+                        turn_offset_yx(v, g_ray.offRightXr, g_ray.offUpXr, x, y);
+                        return v[0]*t[0] + v[1]*t[1] + v[2]*t[2];
+                    };
+                    float bx = 0, by = 0, best = -2;
+                    for (int y = -90; y <= 90; ++y) for (int x = -90; x <= 90; ++x) {
+                        const float d = err((float)x, (float)y);
+                        if (d > best) { best = d; bx = (float)x; by = (float)y; }
+                    }
+                    const float cx = bx, cy = by;
+                    for (int j = -20; j <= 20; ++j) for (int i = -20; i <= 20; ++i) {
+                        const float x = cx + i * 0.05f, y = cy + j * 0.05f, d = err(x, y);
+                        if (d > best) { best = d; bx = x; by = y; }
+                    }
+                    const float missDeg = std::acos(best < -1 ? -1 : best > 1 ? 1 : best) * 57.2957795f;
+                    bx = std::round(bx * 10.0f) / 10.0f; by = std::round(by * 10.0f) / 10.0f;
+                    if (xbow) { g_config.xbowXDeg[who] = bx; g_config.xbowYDeg[who] = by; }
+                    else if (cat >= 0 && cat < kItemCats) {
+                        g_config.itemOwn[who][cat] = true;
+                        g_config.itemXDeg[who][cat] = bx; g_config.itemYDeg[who][cat] = by;
+                    }
+                    const char* what = xbow ? "crossbow" : (cat >= 0 && cat < kItemCats) ? item_cat_key(cat) : "nothing (item unknown)";
+                    _snprintf(g_alignMsg, sizeof(g_alignMsg), "%s's %s aligned: X %+.1f Y %+.1f (residual %.2f deg)",
+                              who ? "Daud" : "Corvo", what, bx, by, missDeg);
+                    DVR_INFO("crosshair/align: %s - the dot now lies on the controller's own pointing axis", g_alignMsg);
+                    if (xbow || (cat >= 0 && cat < kItemCats)) g_alignSave.store(true);
+                }
+                own = cat >= 0 && cat < kItemCats && g_config.itemOwn[who][cat];
                 if (own) {
                     // This item's own offset, for this character, instead of the
                     // other-items one. Y then X, so X stays sideways (the crossbow's rule).
@@ -323,8 +372,8 @@ void tick(bool gameplay, bool projectionWanted) {
                 }
                 // The crossbow's own offset, per character. The bolt is launched at the
                 // dot, so turning the ray here moves both.
-                if (xbow && (xbX != 0 || xbY != 0)) {
-                    turn_offset_yx(g_ray.dirXr, g_ray.offRightXr, g_ray.offUpXr, xbX, xbY);
+                if (xbow && (g_config.xbowXDeg[who] != 0 || g_config.xbowYDeg[who] != 0)) {
+                    turn_offset_yx(g_ray.dirXr, g_ray.offRightXr, g_ray.offUpXr, g_config.xbowXDeg[who], g_config.xbowYDeg[who]);
                     xbowUsed = 1 + who;
                 }
             }

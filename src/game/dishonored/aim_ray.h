@@ -218,6 +218,12 @@ inline const char* item_cat_label(int c) {
                                              // dot, which no controller enters. See
                                              // core/vr/aim_visual.h for what it settles.
 Config config();
+// 2026-11-21: after delayMs, set the held item's offset (this character) so the dot lies on
+// the controller's own pointing axis. take_align_save() tells the script lane to write it.
+void request_align(uint32_t delayMs);
+bool align_pending();
+bool take_align_save();
+const char* align_message();
 bool model_ray_requested();
 void configure(const Config& cfg, const char* origin);
 bool draw_reticle_ui();   // VR-141: the reticle's look, in the F10 HUD tab; true = changed (the caller saves)

@@ -4161,6 +4161,22 @@ static void EnsureConfig()
 // 41.1 (session 9): one key into the ini for the F10 tickboxes that are live
 // AND persistent (the trace, the c5 pairing), so a tester's choice survives
 // the next launch without an ini edit.
+static void ConfigWriteKey(const char* section, const char* key, const char* value, const char* who);
+// The crossbow and per-item aim offsets, both characters, as F10 and the align step change them.
+static void ConfigSaveAimOffsets(const char* who)
+{
+    const auto rc = dvr::aim::config(); char rv[32];
+    _snprintf(rv, sizeof(rv), "%.2f", rc.xbowXDeg[0]); ConfigWriteKey("Crosshair", "CrossbowX", rv, who);
+    _snprintf(rv, sizeof(rv), "%.2f", rc.xbowYDeg[0]); ConfigWriteKey("Crosshair", "CrossbowY", rv, who);
+    _snprintf(rv, sizeof(rv), "%.2f", rc.xbowXDeg[1]); ConfigWriteKey("Crosshair", "CrossbowDaudX", rv, who);
+    _snprintf(rv, sizeof(rv), "%.2f", rc.xbowYDeg[1]); ConfigWriteKey("Crosshair", "CrossbowDaudY", rv, who);
+    for (int w = 0; w < 2; ++w) for (int c = 0; c < dvr::aim::kItemCats; ++c) {
+        char k[48]; const char* wn = w ? "Daud" : "Corvo"; const char* cn = dvr::aim::item_cat_key(c);
+        _snprintf(k, sizeof(k), "Aim%s%sOn", cn, wn); ConfigWriteKey("Crosshair", k, rc.itemOwn[w][c] ? "1" : "0", who);
+        _snprintf(k, sizeof(k), "Aim%s%sX", cn, wn); _snprintf(rv, sizeof(rv), "%.2f", rc.itemXDeg[w][c]); ConfigWriteKey("Crosshair", k, rv, who);
+        _snprintf(k, sizeof(k), "Aim%s%sY", cn, wn); _snprintf(rv, sizeof(rv), "%.2f", rc.itemYDeg[w][c]); ConfigWriteKey("Crosshair", k, rv, who);
+    }
+}
 static void ConfigWriteKey(const char* section, const char* key, const char* value, const char* who)
 {
     if (dvr::perf::ab_dispatching()) {   // an A/B plan's lever is for this session only

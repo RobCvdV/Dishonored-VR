@@ -386,6 +386,17 @@ static void OvlTabHands()
 static void OvlTabAim()
 {
     if (OvlSec("Reticle (the aim dot)", kOvlB, "The dot that shows where your hand is aiming.")) {
+        // 2026-11-21: one press per item instead of tuning by eye. The panel closes, and
+        // 3 seconds later the held item's aim is set to where the controller points.
+        if (dvr::ovl::button("ALIGN THIS ITEM TO MY CONTROLLER (3 s)")) {
+            dvr::aim::request_align(3000);
+            g_ovlVisible = false;
+            Log("crosshair/align: armed from F10 - the panel closes; hold the controller the way you aim");
+        }
+        OvlTip("Hold the item you want to set. Press, the panel closes; within 3 seconds point the "
+               "controller the way you naturally aim and hold it still. That item's aim (for the current "
+               "character) is set so the dot lies straight along your controller. Repeat per item.");
+        if (dvr::aim::align_message()[0]) ImGui::TextDisabled("%s", dvr::aim::align_message());
         if (dvr::aim::draw_reticle_ui()) {   // VR-141: saved at once
             const auto rc = dvr::aim::config(); char rv[32];
             ConfigWriteKey("Crosshair", "Dot", rc.dot ? "1" : "0", "F10 Aim");

@@ -5047,6 +5047,7 @@ static const char* kMpAdjKeyName[6] = { "Numpad 8", "Numpad 2", "Numpad 6",
 
 static void MpCalibTick(void)
 {
+    if (dvr::aim::take_align_save()) ConfigSaveAimOffsets("the align step");
     {   // swap the hand trims when the player character changes (Corvo <-> Daud)
         const int who = InterlockedCompareExchange(&g_playerDaud, 0, 0) ? 1 : 0;
         if (who != g_mpTrimWho) {
