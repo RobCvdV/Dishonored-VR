@@ -222,7 +222,8 @@ Config config();
 // the controller's own pointing axis. take_align_save() tells the script lane to write it.
 void request_align(uint32_t delayMs);
 // Arm instead of a timer: the next grip squeeze (pad bridge) captures. windowMs to give up.
-void arm_align(uint32_t windowMs);
+void arm_align(uint32_t windowMs, int mode = 0);   // mode 0 the item's aim, 1 the hand's position
+bool take_hand_align(float* rDeg);                  // script lane: the solved left-hand trim rotation
 bool align_armed();
 void fire_align();
 bool align_pending();

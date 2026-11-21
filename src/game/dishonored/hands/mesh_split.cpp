@@ -5047,6 +5047,20 @@ static const char* kMpAdjKeyName[6] = { "Numpad 8", "Numpad 2", "Numpad 6",
 
 static void MpCalibTick(void)
 {
+    {
+        float r[3];
+        if (dvr::aim::take_hand_align(r)) {   // the left hand's ACTIVE position (left, powers or crossbow)
+            float* R = MpTrimRFor(0);
+            for (int a = 0; a < 3; ++a) {
+                const float v = r[a] > kMpTrimRotLimit ? kMpTrimRotLimit : r[a] < -kMpTrimRotLimit ? -kMpTrimRotLimit : r[a];
+                R[a] = v;
+            }
+            MpTrimSave(MpTrimPre(0), MpTrimTFor(0), R, "the hand align");
+            MpPublishHandCal(0);
+            Log("ms/palette/adjust: hand align set the %s trim rotation to (%+.2f %+.2f %+.2f) deg",
+                MpTrimPre(0), (double)R[0], (double)R[1], (double)R[2]);
+        }
+    }
     if (dvr::aim::take_align_save()) ConfigSaveAimOffsets("the align step");
     {   // swap the hand trims when the player character changes (Corvo <-> Daud)
         const int who = InterlockedCompareExchange(&g_playerDaud, 0, 0) ? 1 : 0;
@@ -5344,6 +5358,17 @@ static void MpTrimPanel()
     else if (e == 0 && inUse == 2)
         ImGui::TextDisabled("applies to the left hand without a power (a power is out now)");
 
+    if (e != 1 && dvr::ovl::button("ALIGN THIS HAND TO MY CONTROLLER (then squeeze grip)")) {
+        picked = -1;                              // follow what is in the hand
+        dvr::aim::arm_align(30000, 1);
+        g_ovlVisible = false;
+        Log("crosshair/align: hand align armed from F10 - aim, then squeeze a grip");
+    }
+    ov::tip("Hold the item, press, the panel closes. Point the controller the way you aim and squeeze a grip: "
+            "the left hand's position for what you hold (left, powers or crossbow) turns so the item points "
+            "straight along your controller, and that item's aim offset goes back to zero. Turning only; "
+            "use the move buttons for position. Gives up after 30 seconds.");
+    if (dvr::aim::align_message()[0]) ImGui::TextDisabled("%s", dvr::aim::align_message());
     // Steps in YOUR view: hold a button to repeat. Each press is converted into the palm-frame
     // trim at that instant (MpTrimViewStep), so the hand moves the way the button says.
     static int stepIx = 1;

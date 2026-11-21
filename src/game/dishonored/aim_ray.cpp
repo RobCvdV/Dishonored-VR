@@ -42,7 +42,10 @@ bool        g_modelRayUsed = false;   // the measured axis supplied this frame's
 // each item by eye with the panel in the way; one request captures the controller's own
 // pointing axis after a countdown and solves this item's offset so the dot lies on it.
 std::atomic<uint64_t> g_alignAtMs{0};
-std::atomic<uint64_t> g_alignArmedUntil{0};   // armed: the next grip squeeze captures (2026-11-21, tester's idea)
+std::atomic<uint64_t> g_alignArmedUntil{0};
+std::atomic<int>      g_alignMode{0};         // 0 = this item's aim, 1 = this hand's position
+std::atomic<bool>     g_handAlignReady{false};
+float                 g_handAlignR[3] = {};   // the solved trim rotation, degrees   // armed: the next grip squeeze captures (2026-11-21, tester's idea)
 std::atomic<bool>     g_alignSave{false};
 char                  g_alignMsg[192] = "";
 void log_status() {
@@ -78,7 +81,8 @@ void request_align(uint32_t delayMs) {
     g_alignAtMs.store(GetTickCount64() + delayMs);
     _snprintf(g_alignMsg, sizeof(g_alignMsg), "point the controller... (%u s)", delayMs / 1000);
 }
-void arm_align(uint32_t windowMs) {
+void arm_align(uint32_t windowMs, int mode) {
+    g_alignMode.store(mode);
     g_alignArmedUntil.store(GetTickCount64() + windowMs);
     _snprintf(g_alignMsg, sizeof(g_alignMsg), "armed: aim, then squeeze the grip (%u s)", windowMs / 1000);
 }
@@ -95,6 +99,11 @@ bool align_armed() {
 void fire_align() { g_alignArmedUntil.store(0); request_align(0); }
 bool align_pending() { return g_alignAtMs.load() != 0 || g_alignArmedUntil.load() != 0; }
 bool take_align_save() { return g_alignSave.exchange(false); }
+bool take_hand_align(float* rDeg) {
+    if (!g_handAlignReady.exchange(false)) return false;
+    for (int i = 0; i < 3; ++i) rDeg[i] = g_handAlignR[i];
+    return true;
+}
 const char* align_message() { return g_alignMsg; }
 void request_blink_ray(bool enabled) { g_blinkRequested.store(enabled); }
 void request_interact_ray(bool enabled) { g_interactRequested.store(enabled); }
@@ -211,6 +220,60 @@ void tick(bool gameplay, bool projectionWanted) {
             }
             g_ray.why="measured model axis";
             modelUsed = true;
+            // 2026-11-21 HAND ALIGN: turn this hand's active trim so the measured axis (the
+            // held item's barrel line, which rides the trim) points where the controller points.
+            const uint64_t at = g_alignAtMs.load();
+            if (at && now >= at && g_alignMode.load() == 1 && hand == 0 && sample.aimValid) {
+                g_alignAtMs.store(0);
+                float q[4] = { sample.aimQuat[0], sample.aimQuat[1], sample.aimQuat[2], sample.aimQuat[3] };
+                const float qn = std::sqrt(q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3]);
+                for (float& c : q) c /= qn;
+                const float fz[3] = {0, 0, -1};
+                float t[3]; dvr::xrmath::quat_rotate(q[0], q[1], q[2], q[3], fz, t);
+                const dvr::hf::Mat3 Q = dvr::hf::mul3(rc, g);
+                float tp[3];                                     // target in the grip frame: Q^T t
+                for (int c = 0; c < 3; ++c) tp[c] = Q.m[0*3+c]*t[0] + Q.m[1*3+c]*t[1] + Q.m[2*3+c]*t[2];
+                const dvr::hf::Mat3 Rc = dvr::hf::euler_xyz_deg_to_mat(cal.trimRdeg[0], cal.trimRdeg[1], cal.trimRdeg[2]);
+                float a[3]; dvr::hf::mulv3(Rc, model.dirPalm, a);
+                auto nrm = [](float* v) { const float n = std::sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]); if (n > 1e-6f) for (int i=0;i<3;++i) v[i]/=n; };
+                nrm(a); nrm(tp);
+                const float v[3] = { a[1]*tp[2]-a[2]*tp[1], a[2]*tp[0]-a[0]*tp[2], a[0]*tp[1]-a[1]*tp[0] };
+                const float c = a[0]*tp[0] + a[1]*tp[1] + a[2]*tp[2];
+                if (c > -0.999f) {
+                    const float k = 1.0f / (1.0f + c);
+                    dvr::hf::Mat3 Rm;                             // minimal rotation a -> tp (Rodrigues)
+                    Rm.m[0] = 1 + k*(-v[2]*v[2]-v[1]*v[1]); Rm.m[1] = -v[2] + k*(v[0]*v[1]);        Rm.m[2] =  v[1] + k*(v[0]*v[2]);
+                    Rm.m[3] =  v[2] + k*(v[0]*v[1]);        Rm.m[4] = 1 + k*(-v[2]*v[2]-v[0]*v[0]); Rm.m[5] = -v[0] + k*(v[1]*v[2]);
+                    Rm.m[6] = -v[1] + k*(v[0]*v[2]);        Rm.m[7] =  v[0] + k*(v[1]*v[2]);        Rm.m[8] = 1 + k*(-v[1]*v[1]-v[0]*v[0]);
+                    const dvr::hf::Mat3 Rn = dvr::hf::mul3(Rm, Rc);
+                    float ex, ey, ez; dvr::hf::mat_to_euler_xyz_deg(Rn, &ex, &ey, &ez);
+                    g_handAlignR[0] = ex; g_handAlignR[1] = ey; g_handAlignR[2] = ez;
+                    g_handAlignReady.store(true);
+                    // The hand now carries the aim: this item's own aim offset goes back to zero.
+                    const int who = dvr::hands::player_is_daud() ? 1 : 0;
+                    const int cat = dvr::hands::aim_item_category(hand);
+                    if (cat == 6) { g_config.xbowXDeg[who] = g_config.xbowYDeg[who] = 0; }
+                    else if (cat >= 0 && cat < kItemCats) {
+                        g_config.itemOwn[who][cat] = true; g_config.itemXDeg[who][cat] = g_config.itemYDeg[who][cat] = 0;
+                    }
+                    g_alignSave.store(true);
+                    _snprintf(g_alignMsg, sizeof(g_alignMsg), "%s's hand turned %.1f deg so the item points along the controller "
+                              "(trim %+.1f %+.1f %+.1f); its aim offset reset to 0", who ? "Daud" : "Corvo",
+                              std::acos(c < -1 ? -1 : c > 1 ? 1 : c) * 57.2957795f, ex, ey, ez);
+                } else {
+                    _snprintf(g_alignMsg, sizeof(g_alignMsg), "hand align refused: the item points backwards (over 177 deg)");
+                }
+                DVR_INFO("crosshair/align: %s", g_alignMsg);
+            }
+        }
+    }
+    {   // a hand align that could not use a measured axis this frame
+        const uint64_t at = g_alignAtMs.load();
+        if (at && now >= at && g_alignMode.load() == 1) {
+            g_alignAtMs.store(0);
+            _snprintf(g_alignMsg, sizeof(g_alignMsg), "hand align: no measured aim line for this hand yet "
+                      "(equip the crossbow with normal bolts once) - nothing changed");
+            DVR_INFO("crosshair/align: %s", g_alignMsg);
         }
     }
     // 2026-10-05: a RIGHT-hand carry (CarryInGrabHand). The hold was tuned on the left hand's ray, which is
@@ -342,7 +405,7 @@ void tick(bool gameplay, bool projectionWanted) {
                 for (int i = 0; i < 3; ++i) g_ray.baseDirXr[i] = g_ray.dirXr[i];
                 g_ray.baseOk = true;   // published whether or not the offset applies (the carry hold uses it)
                 const uint64_t alignAt = g_alignAtMs.load();
-                if (alignAt && now >= alignAt) {
+                if (alignAt && now >= alignAt && g_alignMode.load() == 0) {
                     g_alignAtMs.store(0);
                     const float fz[3] = {0, 0, -1};
                     float t[3];
