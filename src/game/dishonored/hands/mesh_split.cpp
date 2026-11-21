@@ -4981,6 +4981,7 @@ static void MpTrimCapture(MpTrimSet& s)
     for (int a = 0; a < 3; ++a) {
         for (int h = 0; h < 2; ++h) { s.T[h][a] = g_mpTrimT[h][a]; s.R[h][a] = g_mpTrimR[h][a]; }
         s.PT[a] = g_mpTrimPT[a]; s.PR[a] = g_mpTrimPR[a];
+        s.XT[a] = g_mpTrimXT[a]; s.XR[a] = g_mpTrimXR[a];
     }
 }
 static void MpTrimApply(const MpTrimSet& s)
@@ -4988,6 +4989,7 @@ static void MpTrimApply(const MpTrimSet& s)
     for (int a = 0; a < 3; ++a) {
         for (int h = 0; h < 2; ++h) { g_mpTrimT[h][a] = s.T[h][a]; g_mpTrimR[h][a] = s.R[h][a]; }
         g_mpTrimPT[a] = s.PT[a]; g_mpTrimPR[a] = s.PR[a];
+        g_mpTrimXT[a] = s.XT[a]; g_mpTrimXR[a] = s.XR[a];
     }
 }
 static void MpTrimSave(const char* pre, const float* T, const float* R, const char* who)
@@ -5128,12 +5130,13 @@ static void MpCalibTick(void)
     // of item has to republish it or the reticle would keep the other trim.
     {
         static int was = -2;
-        const int now = MpPowerTrimActive(0) ? 1 : 0;
+        const int now = MpBowTrimActive(0) ? 2 : MpPowerTrimActive(0) ? 1 : 0;
         if (now != was) {
             if (was != -2 || now)
                 Log("ms/palette/power: the left hand %s - it uses the %s trim, translation "
                     "(%+.1f %+.1f %+.1f) mm rotation (%+.2f %+.2f %+.2f) deg (held=%ld, [Hands] PowerTrim=%d)",
-                    now ? "holds a POWER" : "does not hold a power", now ? "POWERS" : "LEFT",
+                    now == 2 ? "holds the CROSSBOW" : now ? "holds a POWER" : "holds no power or crossbow",
+                    now == 2 ? "CROSSBOW" : now ? "POWERS" : "LEFT",
                     (double)(MpTrimTFor(0)[0]*1000.0f), (double)(MpTrimTFor(0)[1]*1000.0f),
                     (double)(MpTrimTFor(0)[2]*1000.0f),
                     (double)MpTrimRFor(0)[0], (double)MpTrimRFor(0)[1], (double)MpTrimRFor(0)[2],
@@ -5211,7 +5214,7 @@ static void MpCalibTick(void)
             return;
         }
         MpPublishHandCal(h);
-        MpTrimSave(h ? "R" : (powerCell ? "LP" : "L"), T, R, "the numpad adjust (view)");
+        MpTrimSave(MpTrimPre(h), T, R, "the numpad adjust (view)");
         static const char* const kTN[3] = { "right/left", "forward/back", "up/down" };
         static const char* const kRN[3] = { "yaw", "pitch", "roll" };
         Log("ms/palette/adjust: %s hand%s %s | %s %s %+.2f %s in YOUR view | palm trim now translation "
@@ -5275,8 +5278,8 @@ static void MpCalibTick(void)
     // Write back under the per-hand key so a restart brings it back.
     static const char* tk[3] = { "TX", "TY", "TZ" };
     static const char* rk[3] = { "RX", "RY", "RZ" };
-    char key[32], v[64];
-    _snprintf(key, sizeof(key), "Trim%s%s", h ? "R" : (powerCell ? "LP" : "L"), rot ? rk[ax] : tk[ax]);
+    char key[48], v[64];
+    _snprintf(key, sizeof(key), "Trim%s%s%s", g_mpTrimWho ? "Daud" : "", MpTrimPre(h), rot ? rk[ax] : tk[ax]);
     _snprintf(v, sizeof(v), rot ? "%.2f" : "%.4f", (double)*cell);
     ConfigWriteKey("Hands", key, v, "the numpad adjust");
 
@@ -5291,7 +5294,7 @@ static void MpCalibTick(void)
         (double)(*cell * (rot ? 1.0f : 100.0f)), rot ? "deg" : "cm",
         (double)(before * (rot ? 1.0f : 100.0f)),
         (double)(step * (rot ? 1.0f : 100.0f)),
-        h ? "RIGHT" : (powerCell ? "LEFT (power)" : "LEFT"),
+        h ? "RIGHT" : MpBowTrimActive(0) ? "LEFT (crossbow)" : (powerCell ? "LEFT (power)" : "LEFT"),
         (double)(MpTrimTFor(h)[0]*1000.0f), (double)(MpTrimTFor(h)[1]*1000.0f),
         (double)(MpTrimTFor(h)[2]*1000.0f),
         (double)MpTrimRFor(h)[0], (double)MpTrimRFor(h)[1],
@@ -5308,14 +5311,16 @@ static void MpTrimPanel()
     // Which trim the buttons edit. Until one is picked it follows the left hand's item, so
     // opening the panel with a power out edits the powers position, as the numpad does.
     static int picked = -1;
-    const int inUse = MpPowerTrimActive(0) ? 2 : 0;
+    const int inUse = MpBowTrimActive(0) ? 3 : MpPowerTrimActive(0) ? 2 : 0;
     const int edit = picked < 0 ? inUse : picked;
-    static const char* const kWhich[3] = { "Left", "Right", "Left, powers" };
-    static const char* const kWhichTip[3] = {
-        "Edit the left hand's position (when it is not holding a power).",
+    static const char* const kWhich[4] = { "Left", "Right", "Left, powers", "Left, crossbow" };
+    static const char* const kWhichTip[4] = {
+        "Edit the left hand's position (when it is not holding a power or the crossbow).",
         "Edit the right hand's position.",
-        "Edit the left hand's position while it holds a power." };
-    for (int i = 0; i < 3; ++i) {
+        "Edit the left hand's position while it holds a power.",
+        "Edit the left hand's position while it holds the crossbow (Daud's wristbow). Turn it "
+        "until the BOW points where your controller points: the aim follows the bow." };
+    for (int i = 0; i < 4; ++i) {
         if (i == 2 && !g_mpPowTrimOn) continue;
         if (i) ImGui::SameLine();
         char lbl[48];
@@ -5326,9 +5331,11 @@ static void MpTrimPanel()
     }
     const int e = (edit == 2 && !g_mpPowTrimOn) ? 0 : edit;
     const int hand = (e == 1) ? 1 : 0;
-    float* T = (e == 2) ? g_mpTrimPT : g_mpTrimT[hand];
-    float* R = (e == 2) ? g_mpTrimPR : g_mpTrimR[hand];
-    const char* pre = (e == 2) ? "LP" : (hand ? "R" : "L");
+    float* T = (e == 3) ? g_mpTrimXT : (e == 2) ? g_mpTrimPT : g_mpTrimT[hand];
+    float* R = (e == 3) ? g_mpTrimXR : (e == 2) ? g_mpTrimPR : g_mpTrimR[hand];
+    const char* pre = (e == 3) ? "LX" : (e == 2) ? "LP" : (hand ? "R" : "L");
+    if (e == 3 && inUse != 3)
+        ImGui::TextDisabled("applies while the crossbow is in the left hand (it is not now) - equip it to see it");
     ImGui::TextDisabled("Editing %s's hand positions (each character keeps their own).",
                         g_mpTrimWho ? "Daud" : "Corvo");
     if (e == 2 && inUse != 2)
@@ -5386,22 +5393,24 @@ static void MpTrimPanel()
     }
     if (strcmp(lastWhy, "ok") && lastWhy[0]) ImGui::TextDisabled("last step refused: %s", lastWhy);
 
-    if (e == 2 && dvr::ovl::button("Start from the left hand's position")) {
-        for (int a = 0; a < 3; ++a) { g_mpTrimPT[a] = g_mpTrimT[0][a]; g_mpTrimPR[a] = g_mpTrimR[0][a]; }
-        MpTrimSave("LP", g_mpTrimPT, g_mpTrimPR, "F10 Hands");
+    if ((e == 2 || e == 3) && dvr::ovl::button("Start from the left hand's position")) {
+        for (int a = 0; a < 3; ++a) { T[a] = g_mpTrimT[0][a]; R[a] = g_mpTrimR[0][a]; }
+        MpTrimSave(pre, T, R, "F10 Hands");
         MpPublishHandCal(0);
-        Log("ms/palette/adjust: F10 copied the left trim into the powers trim");
+        Log("ms/palette/adjust: F10 copied the left trim into the %s trim", e == 3 ? "crossbow" : "powers");
     }
-    if (e == 2) ov::tip("Copies the normal left-hand position into the powers position.");
+    if (e == 2 || e == 3) ov::tip("Copies the normal left-hand position into this position.");
     // 2026-11-19: no way back after tuning. Restore THIS position (left, right or
     // powers) to the shipped default ini values, behind a confirm.
     {
-        static const float kDefT[3][3] = { { 0.0257f, 0.0124f, 0.0478f },     // left
+        static const float kDefT[4][3] = { { 0.0257f, 0.0124f, 0.0478f },     // left
                                            { 0.0356f, 0.0181f, 0.0145f },     // right
-                                           { 0.0267f, 0.0120f, 0.0505f } };   // left, powers
-        static const float kDefR[3][3] = { { 5.55f, 7.52f, -1.20f },
+                                           { 0.0267f, 0.0120f, 0.0505f },     // left, powers
+                                           { 0.0257f, 0.0124f, 0.0478f } };   // left, crossbow = left
+        static const float kDefR[4][3] = { { 5.55f, 7.52f, -1.20f },
                                            { -36.09f, 72.42f, 17.27f },
-                                           { 9.28f, -11.20f, -8.36f } };
+                                           { 9.28f, -11.20f, -8.36f },
+                                           { 5.55f, 7.52f, -1.20f } };
         char rl[64]; _snprintf(rl, sizeof(rl), "Reset %s position to default##mptrimreset", kWhich[e]);
         if (dvr::ovl::button(rl)) ImGui::OpenPopup("Reset hand position?##mptrim");
         ov::tip("Puts only this hand position back to the shipped default. The other positions are kept.");

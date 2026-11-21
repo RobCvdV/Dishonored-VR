@@ -475,6 +475,7 @@ static void RflStateTick(void)
             Log("crosshair: equip slot %d holds '%s' -> %s for the other-items reticle offset", u,
                 cls[0] ? cls : "nothing", gun == 1 ? "a GUN (its aim is kept)" : "another item (offset applies)");
     }
+    InterlockedExchange(&g_mpLeftXbow, InterlockedCompareExchange(&g_rflSlotXbow[2], 0, 0));   // left = slot 2
     InterlockedExchange(&g_rflPrimaryKind,
         !found[1][0] ? 0 : !strncmp(found[1], "DishonoredWepSword", 18) ? 1 : 2);
     {   // the left hand, for the open right hand (see g_rflSecondaryKind)

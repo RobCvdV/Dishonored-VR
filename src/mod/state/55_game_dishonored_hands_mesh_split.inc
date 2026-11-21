@@ -784,11 +784,19 @@ static const float kMpTrimPosLimit = 0.25f;
 // and by F10 Hands.
 static float    g_mpTrimPT[3] = { 0.0f, 0.0f, 0.0f };   // metres, palm frame
 static float    g_mpTrimPR[3] = { 0.0f, 0.0f, 0.0f };   // degrees, XYZ
+// THE WRISTBOW / CROSSBOW TRIM (2026-11-21). The left hand's own position while it holds the
+// crossbow, so the BOW can be the anchor: tune it until the bow points where the controller
+// points and the aim follows the bow. Daud's wristbow sits on the forearm ~57 degrees off the
+// hand line, so with the left trim the hand had to be twisted to aim it. Seeded from the left
+// trim when its keys are absent ([Hands] TrimLX* / TrimDaudLX*), so nothing moves until edited.
+static float    g_mpTrimXT[3] = { 0.0f, 0.0f, 0.0f };
+static float    g_mpTrimXR[3] = { 0.0f, 0.0f, 0.0f };
+static volatile LONG g_mpLeftXbow = 0;                    // the left hand holds the crossbow (script lane)
 // PER CHARACTER (2026-11-19). The live trims above are the CURRENT character's. Daud's
 // hands are a different mesh on a hands-only rig, so Corvo's tuning skews them; each
 // keeps a set ([Hands] Trim<L|R|LP>* for Corvo, TrimDaud<L|R|LP>* for Daud, seeded from
 // Corvo's when absent). The set is swapped on the script lane when the pawn changes.
-struct MpTrimSet { float T[2][3], R[2][3], PT[3], PR[3]; };
+struct MpTrimSet { float T[2][3], R[2][3], PT[3], PR[3], XT[3], XR[3]; };
 static MpTrimSet g_mpTrimSets[2] = {};
 static int       g_mpTrimWho = 0;                          // whose set is live
 static void MpTrimCapture(MpTrimSet& s);                   // mesh_split.cpp
@@ -805,8 +813,11 @@ static inline bool MpPowerTrimActive(int hand)
     return hand == 0 && g_mpPowTrimOn && g_rflPowerHeld == 1;
 }
 // The trim that applies to this hand NOW: the powers trim for a left hand holding a power.
-static inline float* MpTrimTFor(int hand) { return MpPowerTrimActive(hand) ? g_mpTrimPT : g_mpTrimT[hand]; }
-static inline float* MpTrimRFor(int hand) { return MpPowerTrimActive(hand) ? g_mpTrimPR : g_mpTrimR[hand]; }
+static inline bool MpBowTrimActive(int hand) { return hand == 0 && g_mpLeftXbow != 0; }
+static inline float* MpTrimTFor(int hand) { return MpBowTrimActive(hand) ? g_mpTrimXT : MpPowerTrimActive(hand) ? g_mpTrimPT : g_mpTrimT[hand]; }
+static inline float* MpTrimRFor(int hand) { return MpBowTrimActive(hand) ? g_mpTrimXR : MpPowerTrimActive(hand) ? g_mpTrimPR : g_mpTrimR[hand]; }
+// The ini key part for the trim this hand uses now: "R", "LX" (crossbow), "LP" (power) or "L".
+static inline const char* MpTrimPre(int hand) { return hand ? "R" : MpBowTrimActive(0) ? "LX" : MpPowerTrimActive(0) ? "LP" : "L"; }
 // Where the old bound sat. Crossing it is worth one rate-limited NOTICE and is not
 // an error: a large trim is retained, not refused.
 static const float kMpTrimRotNotice = 45.0f;

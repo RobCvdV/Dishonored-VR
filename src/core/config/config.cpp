@@ -3555,6 +3555,15 @@ static void LoadConfig()
             g_mpTrimPT[a] = Fin::ok(reqT) ? (reqT > kMpTrimPosLimit ? kMpTrimPosLimit : reqT < -kMpTrimPosLimit ? -kMpTrimPosLimit : reqT) : 0.0f;
             g_mpTrimPR[a] = Fin::ok(reqR) ? (reqR > kMpTrimRotLimit ? kMpTrimRotLimit : reqR < -kMpTrimRotLimit ? -kMpTrimRotLimit : reqR) : 0.0f;
         }
+        for (int a = 0; a < 3; a++) {   // the crossbow trim: seeded from the left trim when absent
+            char k[32];
+            _snprintf(k, sizeof(k), "TrimLXT%s", axn[a]);
+            const float t = IniFloat(ini, "Hands", k, g_mpTrimT[0][a]);
+            _snprintf(k, sizeof(k), "TrimLXR%s", axn[a]);
+            const float r = IniFloat(ini, "Hands", k, g_mpTrimR[0][a]);
+            g_mpTrimXT[a] = Fin::ok(t) ? (t > kMpTrimPosLimit ? kMpTrimPosLimit : t < -kMpTrimPosLimit ? -kMpTrimPosLimit : t) : g_mpTrimT[0][a];
+            g_mpTrimXR[a] = Fin::ok(r) ? (r > kMpTrimRotLimit ? kMpTrimRotLimit : r < -kMpTrimRotLimit ? -kMpTrimRotLimit : r) : g_mpTrimR[0][a];
+        }
         // Per character: the values above are Corvo's. Daud's set comes from TrimDaud*
         // keys, each seeded from Corvo's value when absent (mesh_split state, MpTrimSet).
         MpTrimCapture(g_mpTrimSets[0]);
@@ -3562,10 +3571,16 @@ static void LoadConfig()
             MpTrimSet& d = g_mpTrimSets[1];
             d = g_mpTrimSets[0];
             int found = 0;
-            static const char* const kPre[3] = { "DaudL", "DaudR", "DaudLP" };
-            for (int s = 0; s < 3; ++s) for (int a = 0; a < 3; ++a) {
-                float* T = s == 2 ? &d.PT[a] : &d.T[s][a];
-                float* R = s == 2 ? &d.PR[a] : &d.R[s][a];
+            static const char* const kPre[4] = { "DaudL", "DaudR", "DaudLP", "DaudLX" };
+            bool haveX = false;
+            for (int s = 0; s < 4; ++s) for (int a = 0; a < 3; ++a) {
+                float* T = s == 3 ? &d.XT[a] : s == 2 ? &d.PT[a] : &d.T[s][a];
+                float* R = s == 3 ? &d.XR[a] : s == 2 ? &d.PR[a] : &d.R[s][a];
+                if (s == 3 && a == 0) {   // Daud's crossbow trim seeds from DAUD's left, not Corvo's crossbow
+                    char kk[40]; _snprintf(kk, sizeof(kk), "TrimDaudLXT%s", axn[0]);
+                    haveX = IniFloat(ini, "Hands", kk, 9999.0f) < 9000.0f;
+                    if (!haveX) for (int b = 0; b < 3; ++b) { d.XT[b] = d.T[0][b]; d.XR[b] = d.R[0][b]; }
+                }
                 char k[40];
                 _snprintf(k, sizeof(k), "Trim%sT%s", kPre[s], axn[a]);
                 const float t = IniFloat(ini, "Hands", k, 9999.0f);
@@ -3575,7 +3590,7 @@ static void LoadConfig()
                 if (Fin::ok(r) && r < 9000.0f) { *R = r > kMpTrimRotLimit ? kMpTrimRotLimit : r < -kMpTrimRotLimit ? -kMpTrimRotLimit : r; ++found; }
             }
             if (g_mpTrimWho == 1) MpTrimApply(d);   // a reload while playing Daud keeps Daud's set live
-            Log("config: Daud's hand positions %s (TrimDaudL/R/LP*, %d of 18 values stored)",
+            Log("config: Daud's hand positions %s (TrimDaudL/R/LP/LX*, %d of 24 values stored)",
                 found ? "LOADED" : "start from Corvo's", found);
         }
         Log("config: powers hand trim %s - translation (%+.1f %+.1f %+.1f) mm rotation "
@@ -4471,14 +4486,14 @@ static void OverlaySaveDefaults()
             const MpTrimSet& s = g_mpTrimSets[w];
             const char* chr = w ? "Daud" : "";
             char key[40];
-            for (int h = 0; h < 3; h++) {
-                const char* sfx = h == 2 ? "LP" : h ? "R" : "L";
+            for (int h = 0; h < 4; h++) {
+                const char* sfx = h == 3 ? "LX" : h == 2 ? "LP" : h ? "R" : "L";
                 for (int a = 0; a < 3; a++) {
                     _snprintf(key, sizeof(key), "Trim%s%sT%s", chr, sfx, ax[a]);
-                    _snprintf(v, 64, "%.4f", h == 2 ? s.PT[a] : s.T[h][a]);
+                    _snprintf(v, 64, "%.4f", h == 3 ? s.XT[a] : h == 2 ? s.PT[a] : s.T[h][a]);
                     WritePrivateProfileStringA("Hands", key, v, ini);
                     _snprintf(key, sizeof(key), "Trim%s%sR%s", chr, sfx, ax[a]);
-                    _snprintf(v, 64, "%.2f", h == 2 ? s.PR[a] : s.R[h][a]);
+                    _snprintf(v, 64, "%.2f", h == 3 ? s.XR[a] : h == 2 ? s.PR[a] : s.R[h][a]);
                     WritePrivateProfileStringA("Hands", key, v, ini);
                 }
             }
