@@ -5078,8 +5078,10 @@ static void MpCalibTick(void)
         }
     }
     if (InterlockedExchange(&g_mpFreezeGrab, 0)) {
-        // HAND ANGLE: the hand was drawn with the frozen grip R0 and trim T0; keep that world
-        // orientation under the live grip R1:  R1*G*T1 = R0*G*T0  ->  T1 = G^T R1^T R0 G T0.
+        // HAND ANGLE v2: the aim was locked at the arm, with the grip at R0; the tester then turned
+        // the hand (grip R1, trim T0) until it looked right for that aim. From now on the grip
+        // that produces that aim (R0) must draw that look:  R0*G*T1 = R1*G*T0
+        //   ->  T1 = G^T R0^T R1 G T0.
         const int k = MpItemSlotNow();
         if (!MpBowTrimActive(0) && !MpPowerTrimActive(0) && k >= 0 && !g_mpTrimIOn[k]) {
             for (int a = 0; a < 3; ++a) { g_mpTrimIT[k][a] = g_mpTrimT[0][a]; g_mpTrimIR[k][a] = g_mpTrimR[0][a]; }
@@ -5094,7 +5096,7 @@ static void MpCalibTick(void)
         const dvr::hf::Mat3& G = g_mpGrip[0];
         const dvr::hf::Mat3 T0 = dvr::hf::euler_xyz_deg_to_mat(R[0], R[1], R[2]);
         const dvr::hf::Mat3 T1 = dvr::hf::mul3(dvr::hf::transpose3(G),
-            dvr::hf::mul3(dvr::hf::transpose3(R1), dvr::hf::mul3(R0, dvr::hf::mul3(G, T0))));
+            dvr::hf::mul3(dvr::hf::transpose3(R0), dvr::hf::mul3(R1, dvr::hf::mul3(G, T0))));
         float ex, ey, ez; dvr::hf::mat_to_euler_xyz_deg(T1, &ex, &ey, &ez);
         const float e3[3] = { ex, ey, ez };
         for (int a = 0; a < 3; ++a)
@@ -5433,19 +5435,20 @@ static void MpTrimPanel()
     else if (e == 0 && inUse == 2)
         ImGui::TextDisabled("applies to the left hand without a power (a power is out now)");
 
-    if (e != 1 && dvr::ovl::button("ADJUST HAND ANGLE (hand freezes, then squeeze grip)")) {
+    if (e != 1 && dvr::ovl::button("ADJUST HAND ANGLE (aim locks, turn the hand, squeeze grip)")) {
         picked = -1;                              // follow what is in the hand
         g_mpFreezeHave = false;
-        InterlockedExchange(&g_mpFreezeMode, 1);
+        InterlockedExchange(&g_mpHandAdjust, 1);
+        InterlockedExchange(&g_mpFreezeMode, 2);  // the hand's position held, its angles live
         dvr::aim::arm_align(60000, 4);
         g_ovlVisible = false;
-        Log("crosshair/align: HAND ANGLE armed from F10 - the left hand is frozen; hold the controller "
-            "the way that item should sit, then squeeze a grip");
+        Log("crosshair/align: HAND ANGLE armed from F10 - the aim dot and line are locked and the hand "
+            "stays in place; turn the hand until it looks right for that aim, then squeeze a grip");
     }
-    ov::tip("Hold the item, press: the panel closes and the left hand and item freeze in place. A beam shows "
-            "where your real controller points. Hold the controller the way that hand or weapon should feel "
-            "natural, then squeeze a grip: the item keeps the angle it had and takes your controller as its new "
-            "anchor. Angles only, not the position. That item's aim offset goes back to 0. 60 s to give up.");
+    ov::tip("Hold the item, press: the panel closes. The aim dot and a line to it stay fixed in space and the "
+            "hand stays where it is, but it turns with your controller. Turn it until the hand or weapon looks "
+            "right for that aim, then squeeze a grip: from then on, aiming at that spot draws the hand that way. "
+            "Angles only, not the position. 60 s to give up.");
     if (dvr::aim::align_message()[0]) ImGui::TextDisabled("%s", dvr::aim::align_message());
     // Steps in YOUR view: hold a button to repeat. Each press is converted into the palm-frame
     // trim at that instant (MpTrimViewStep), so the hand moves the way the button says.

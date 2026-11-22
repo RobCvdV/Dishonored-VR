@@ -117,6 +117,10 @@ static float g_mpFreezePose[3][4];          // the left grip pose at the freeze
 static float g_mpFreezeLiveAtGrab[3][4];    // the live left grip pose at the squeeze
 static float g_devPoseLive[2][3][4];
 static volatile LONG g_mpFreezeGrab = 0;    // the squeeze: the script lane applies the hand angle
+// 2026-11-22 v2 (the tester): HAND ANGLE now locks the AIM (dot + line) and the hand's position, and
+// the hand turns live with the controller; the squeeze keeps the locked aim and takes the hand's
+// current look as how that item sits for it. g_mpHandAdjust marks that mode (freeze mode 2).
+static volatile LONG g_mpHandAdjust = 0;
 static int   g_ctrlIdx[2] = {-1, -1};   // tracked-device index: 0=left 1=right
 
 // Stage 7.3: MotionAim config (hand-aimed projectiles)

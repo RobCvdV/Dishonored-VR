@@ -578,7 +578,22 @@ void tick(bool gameplay, bool projectionWanted) {
     // and beam are the controller's own pointing axis; the big dot is the current aim. The
     // squeeze moves the big dot onto the small one. Shown even when the dot is off or an
     // animation owns the arms, because without it the tester could not see the target.
-    if ((align_armed() || g_alignAtMs.load()) && g_alignMode.load() == 5) {
+    if ((align_armed() || g_alignAtMs.load()) && g_alignMode.load() == 4) {
+        // HAND ANGLE v2: the aim is locked - a dot and a line from the hand to it - and the hand turns.
+        if (!g_lockHave && g_ray.ok) {
+            for (int i = 0; i < 3; ++i) g_lockP[i] = g_ray.originXr[i] + g_config.distanceM * g_ray.dirXr[i];
+            g_lockHave = true;
+        }
+        Ray line; line.ok = g_lockHave && g_ray.ok; line.gen = g_ray.gen; line.sampleMs = g_ray.sampleMs;
+        float d[3], len = 0;
+        for (int i = 0; i < 3; ++i) { d[i] = g_lockP[i] - g_ray.originXr[i]; len += d[i]*d[i]; }
+        len = std::sqrt(len);
+        for (int i = 0; i < 3; ++i) { line.originXr[i] = g_ray.originXr[i]; line.dirXr[i] = len > 1e-4f ? d[i] / len : g_ray.dirXr[i]; }
+        const float dist = (len > 0.5f && len < 50.0f) ? len : g_config.distanceM;
+        out = visual(line, true, true, dist, g_config.sizeDeg * 1.3f);
+        out.enabled = true; out.valid = line.ok;
+        out.generation = g_ray.gen; out.sampleMs = g_ray.sampleMs;
+    } else if ((align_armed() || g_alignAtMs.load()) && g_alignMode.load() == 5) {
         // AIM: the dot is locked where it was; the small dot and beam are where the item aims now.
         if (!g_lockHave && g_ray.ok) {
             for (int i = 0; i < 3; ++i) g_lockP[i] = g_ray.originXr[i] + g_config.distanceM * g_ray.dirXr[i];

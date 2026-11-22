@@ -206,7 +206,7 @@ static void UpdateVirtualPad()
         if (dvr::aim::align_armed() && !g_ovlVisible && ((downL && !prevL) || (downR && !prevR))) {
             swallowL = downL && !prevL; swallowR = downR && !prevR;   // a fresh squeeze only
             {
-                if (g_mpFreezeMode == 1) {   // hand angle: hand the live pose to the script lane
+                if (g_mpFreezeMode == 1 || InterlockedExchange(&g_mpHandAdjust, 0)) {   // hand angle: live pose to the script lane
                     memcpy(g_mpFreezeLiveAtGrab, g_devPoseLive[0], sizeof(g_mpFreezeLiveAtGrab));
                     InterlockedExchange(&g_mpFreezeGrab, 1);
                 }
@@ -221,6 +221,7 @@ static void UpdateVirtualPad()
         // so the solve still sees the frozen position
         if (g_mpFreezeMode && !dvr::aim::align_pending()) {
             InterlockedExchange(&g_mpFreezeMode, 0);
+            InterlockedExchange(&g_mpHandAdjust, 0);   // a timed-out hand adjust must not hijack the next squeeze
             g_mpFreezeHave = false;
         }
     }
